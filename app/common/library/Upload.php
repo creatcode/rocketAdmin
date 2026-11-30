@@ -450,7 +450,14 @@ class Upload
         $this->checkMimetype();
         $this->checkImage();
 
-        $savekey = $savekey ?: $this->getSavekey();
+        $adminId = (int)session('admin.id');
+        if (!$savekey) {
+            $savekey = $this->getSavekey();
+            // 导入按上传管理员校验归属，表格的去重范围必须与之匹配。
+            if ($adminId > 0 && in_array($this->getSuffix(), ['csv', 'xls', 'xlsx'], true)) {
+                $savekey = dirname($savekey) . '/admin-' . $adminId . '/' . basename($savekey);
+            }
+        }
         $savekey = '/' . ltrim($savekey, '/');
         $uploadDir = substr($savekey, 0, strripos($savekey, '/') + 1);
         $fileName = substr($savekey, strripos($savekey, '/') + 1);
@@ -484,7 +491,7 @@ class Upload
         $category = array_key_exists($category, config('site.attachmentcategory') ?? []) ? $category : '';
         $auth = Auth::instance();
         $params = array(
-            'admin_id'    => (int)session('admin.id'),
+            'admin_id'    => $adminId,
             'user_id'     => (int)$auth->id,
             'filename'    => mb_substr(htmlspecialchars(strip_tags($this->fileInfo['name'])), 0, 100),
             'category'    => $category,

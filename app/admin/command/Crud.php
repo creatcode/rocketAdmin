@@ -702,6 +702,18 @@ class Crud extends Command
                 $relation['relationColumnList'] = [];
                 $relation['relationFieldList'] = [];
             }
+            if ($relation['relationMode'] !== 'hasmany') {
+                $joinKey = $relation['relationMode'] === 'hasone' ? $relationForeignKey : $relationPrimaryKey;
+                $uniqueIndex = $dbconnect->query(
+                    'SELECT INDEX_NAME FROM information_schema.STATISTICS
+                     WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND NON_UNIQUE = 0
+                     GROUP BY INDEX_NAME HAVING COUNT(*) = 1 AND MAX(COLUMN_NAME) = ?',
+                    [$dbname, $relation['relationTableName'], $joinKey]
+                );
+                if (!$uniqueIndex) {
+                    throw new Exception('One-to-one relation requires a unique index on ' . $relation['relationTableName'] . '.' . $joinKey);
+                }
+            }
             $relation['relationForeignKey'] = $relationForeignKey;
             $relation['relationPrimaryKey'] = $relationPrimaryKey;
             $relation['relationClassName'] = $modelNamespace != $relation['relationNamespace'] ? $relation['relationNamespace'] . '\\' . $relation['relationName'] : $relation['relationName'];
@@ -1136,7 +1148,7 @@ class Crud extends Command
                 'createTime'              => in_array($this->createTimeField, $fieldArr) ? "'{$this->createTimeField}'" : 'false',
                 'updateTime'              => in_array($this->updateTimeField, $fieldArr) ? "'{$this->updateTimeField}'" : 'false',
                 'deleteTime'              => in_array($this->deleteTimeField, $fieldArr) ? "'{$this->deleteTimeField}'" : 'false',
-                'relationSearch'          => $relations ? 'true' : 'false',
+                'relationSearch'          => 'false',
                 'relationWithList'        => '',
                 'relationMethodList'      => '',
                 'controllerImport'        => $controllerImport,
@@ -1156,7 +1168,8 @@ class Crud extends Command
 
             //如果使用关联模型
             if ($relations) {
-                $relationWithList = $relationMethodList = $relationVisibleFieldList = [];
+                $relationWithList = $relationJoinList = $relationMethodList = $relationVisibleFieldList = [];
+                $modelAlias = Str::snake($modelName);
                 $relationKeyArr = ['hasone' => 'hasOne', 'belongsto' => 'belongsTo', 'hasmany' => 'hasMany'];
                 foreach ($relations as $index => $relation) {
                     //需要构造关联的方法
@@ -1176,8 +1189,14 @@ class Crud extends Command
                         continue;
                     }
 
-                    //预载入的方法
-                    $relationWithList[] = $relation['relationMethod'];
+                    // 用关联模型的查询作为连接来源，保留软删除等查询条件。
+                    $method = $relation['relationMethod'];
+                    [$mainKey, $joinKey] = $relation['relationMode'] === 'belongsTo'
+                        ? [$relation['relationForeignKey'], $relation['relationPrimaryKey']]
+                        : [$relation['relationPrimaryKey'], $relation['relationForeignKey']];
+                    $condition = var_export("{$modelAlias}.{$mainKey} = {$method}.{$joinKey}", true);
+                    $relationJoinList[] = "->leftJoin([\$this->model->{$method}()->getQuery()->buildSql() => '{$method}'], {$condition})";
+                    $relationWithList[] = $method;
 
                     unset($relation['relationColumnList'], $relation['relationFieldList'], $relation['relationTableInfo']);
 
@@ -1192,7 +1211,12 @@ class Crud extends Command
                     }
                 }
 
-                $data['relationWithList'] = $relationWithList ? "->with(['" . implode("','", $relationWithList) . "'])" : '';
+                if ($relationWithList) {
+                    $data['relationSearch'] = 'true';
+                    $data['relationWithList'] = "->alias('{$modelAlias}')->field('{$modelAlias}.*')"
+                        . "\n                    " . implode("\n                    ", $relationJoinList)
+                        . "\n                    ->with(['" . implode("','", $relationWithList) . "'])";
+                }
                 $data['relationMethodList'] = implode("\n\n", $relationMethodList);
                 $data['relationVisibleFieldList'] = implode("\n\t\t\t\t", $relationVisibleFieldList);
 
@@ -1216,7 +1240,11 @@ class Crud extends Command
                     $relation['modelNamespace'] = $relation['relationNamespace'];
                     $relation['modelConnection'] = $data['modelConnection'];
                     if (!is_file($relation['relationFile'])) {
-                        // 生成关联模型文件
+                        $softDelete = in_array($this->deleteTimeField, $relation['relationFieldList'], true);
+                        $relation['softDeleteClassPath'] = $softDelete ? "use think\\model\\concern\\SoftDelete;" : '';
+                        $relation['softDelete'] = $softDelete
+                            ? "use SoftDelete;\n\n    protected \$deleteTime = '{$this->deleteTimeField}';"
+                            : '';
                         $this->writeToFile('relationmodel', $relation, $relation['relationFile']);
                     }
                 }

@@ -107,8 +107,9 @@ class InstallService
         $this->checkEnv();
         $this->validateInstallData($data);
 
-        $connection = $this->importDatabase($data, $force);
-        $this->writeEnvFile($data);
+        $envText = $this->prepareEnvFile($data);
+        $connection = $this->importDatabase($data);
+        $this->writeEnvFile($envText);
         $this->refreshTokenKey();
         $this->initializeAccounts($connection, $data);
         $this->syncSiteConfig($connection, $data['siteName']);
@@ -132,7 +133,7 @@ class InstallService
         if (empty($data['mysqlDatabase']) || !preg_match('/^[A-Za-z0-9_]{1,64}$/', $data['mysqlDatabase'])) {
             throw new Exception(__('Please input correct database'));
         }
-        if (empty($data['mysqlPrefix']) || !preg_match('/^[A-Za-z0-9_]{1,30}$/', $data['mysqlPrefix'])) {
+        if (!is_string($data['mysqlPrefix']) || !preg_match('/^[A-Za-z0-9_]{0,30}$/D', $data['mysqlPrefix'])) {
             throw new Exception(__('Please input correct database'));
         }
         if (empty($data['mysqlUsername'])) {
@@ -158,7 +159,7 @@ class InstallService
         }
     }
 
-    protected function importDatabase(array $data, bool $force = false)
+    protected function importDatabase(array $data)
     {
         $default = Config::get('database.default');
         $config = Config::get('database.connections.' . $default);
@@ -208,7 +209,7 @@ class InstallService
         try {
             $connection = Db::connect('install');
             $connection->execute('SELECT 1');
-            $this->importSql($connection->getPdo(), $data['mysqlDatabase'], $sql, $force);
+            $this->importSql($connection->getPdo(), $data['mysqlDatabase'], $sql);
         } catch (\PDOException $e) {
             throw new Exception($e->getMessage());
         }
@@ -217,9 +218,9 @@ class InstallService
     }
 
     /**
-     * 同一数据库的安装串行执行，普通安装不得覆盖已有目标表。
+     * 同一数据库的安装串行执行，安装只创建尚不存在的目标表。
      */
-    public function importSql(PDO $pdo, string $database, string $sql, bool $force): void
+    public function importSql(PDO $pdo, string $database, string $sql): void
     {
         $lockName = 'rocket-install:' . substr(hash('sha256', strtolower($database)), 0, 48);
         $lock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
@@ -231,10 +232,11 @@ class InstallService
             preg_match_all('/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]+)`/i', $sql, $matches);
             $query = $pdo->prepare('SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?');
             $query->execute([$database]);
-            if (array_intersect(array_map('strtolower', $matches[1]), array_map('strtolower', $query->fetchAll(PDO::FETCH_COLUMN)))
-                && !($force && PHP_SAPI === 'cli')) {
-                throw new Exception('目标数据库已包含待安装的数据表，拒绝覆盖；重装请先备份并通过命令行 --force 执行');
+            if (array_intersect(array_map('strtolower', $matches[1]), array_map('strtolower', $query->fetchAll(PDO::FETCH_COLUMN)))) {
+                throw new Exception('目标数据库已包含待安装的数据表，请使用空库或不同的表前缀');
             }
+            // 导出文件中的 DROP 用于还原快照，安装需要保留已有表。
+            $sql = preg_replace('/^\h*DROP TABLE IF EXISTS \x60[^\x60\r\n]+\x60;\h*(?:\r?\n|\z)/mi', '', $sql);
             $pdo->exec($sql);
         } finally {
             $release = $pdo->prepare('SELECT RELEASE_LOCK(?)');
@@ -242,23 +244,16 @@ class InstallService
         }
     }
 
-    protected function writeEnvFile(array $data): void
+    protected function prepareEnvFile(array $data): string
     {
         $envFile = root_path() . '.env';
-        $envSampleFile = root_path() . '.env.sample';
-
-        if (!is_file($envFile)) {
-            if (!copy($envSampleFile, $envFile)) {
-                throw new Exception(__('Failed to copy %s to %s', '.env.sample', '.env'));
-            }
-        }
-
-        $envText = file_get_contents($envFile);
+        $source = is_file($envFile) ? $envFile : root_path() . '.env.sample';
+        $envText = file_get_contents($source);
         if ($envText === false) {
-            throw new Exception(__('The current permissions are insufficient to write the file %s', '.env'));
+            throw new Exception('无法读取数据库配置文件');
         }
 
-        $replaceMap = [
+        return $this->replaceDatabaseEnv($envText, [
             'TYPE'     => 'mysql',
             'HOSTNAME' => $data['mysqlHostname'],
             'DATABASE' => $data['mysqlDatabase'],
@@ -267,13 +262,12 @@ class InstallService
             'HOSTPORT' => $data['mysqlHostport'],
             'PREFIX'   => $data['mysqlPrefix'],
             'CHARSET'  => 'utf8mb4',
-        ];
+        ]);
+    }
 
-        foreach ($replaceMap as $key => $value) {
-            $envText = $this->replaceEnvValue($envText, $key, (string)$value);
-        }
-
-        if (file_put_contents($envFile, $envText) === false) {
+    protected function writeEnvFile(string $envText): void
+    {
+        if (file_put_contents(root_path() . '.env', $envText) === false) {
             throw new Exception(__('The current permissions are insufficient to write the file %s', '.env'));
         }
     }
@@ -364,19 +358,46 @@ class InstallService
         }
     }
 
-    protected function replaceEnvValue(string $content, string $key, string $value): string
+    protected function replaceDatabaseEnv(string $content, array $values): string
     {
-        $pattern = '/(^\s*' . preg_quote($key, '/') . '\s*=\s*).*$/mi';
-        $envValue = $this->formatEnvValue($value);
-        $result = preg_replace_callback($pattern, function ($matches) use ($envValue) {
-            return $matches[1] . $envValue;
-        }, $content);
-
-        if ($result !== null && $result !== $content) {
-            return $result;
+        $values = array_map('strval', $values);
+        foreach ($values as $key => $value) {
+            if (strpbrk($value, "\r\n\0") !== false) {
+                throw new Exception('数据库配置包含非法字符：' . $key);
+            }
         }
 
-        return rtrim($content) . PHP_EOL . strtoupper($key) . ' = ' . $envValue . PHP_EOL;
+        $newline = strpos($content, "\r\n") === false ? "\n" : "\r\n";
+        $pattern = '/(^\h*\[DATABASE\]\h*(?:[;#][^\r\n]*)?(?:\r?\n|\z))([\s\S]*?)(?=^\h*\[|\z)/mi';
+        if (!preg_match($pattern, $content)) {
+            $content .= ($content === '' || substr($content, -1) === "\n" ? '' : $newline) . '[DATABASE]' . $newline;
+        }
+
+        $content = preg_replace_callback($pattern, function ($matches) use ($values, $newline) {
+            $header = $matches[1];
+            $section = $matches[2];
+            foreach ($values as $key => $value) {
+                $encoded = '"' . $value . '"';
+                $section = preg_replace_callback('/^(\h*' . $key . '\h*=\h*)[^\r\n]*/mi', function ($line) use ($encoded) {
+                    return $line[1] . $encoded;
+                }, $section, -1, $count);
+                if ($count === 0) {
+                    if ($section !== '' && substr($section, -1) !== "\n") {
+                        $section .= $newline;
+                    }
+                    $section .= $key . ' = ' . $encoded . $newline;
+                }
+            }
+            return $header . (substr($header, -1) === "\n" ? '' : $newline) . $section;
+        }, $content);
+
+        $parsed = parse_ini_string($content, true, INI_SCANNER_RAW);
+        $database = is_array($parsed) ? (array_change_key_case($parsed, CASE_UPPER)['DATABASE'] ?? []) : [];
+        if (!is_array($database) || array_diff_assoc($values, array_change_key_case($database, CASE_UPPER))) {
+            throw new Exception('数据库配置无法正确写入');
+        }
+
+        return $content;
     }
 
     protected function getSqlFile(): string
@@ -387,19 +408,6 @@ class InstallService
     protected function quoteIdentifier(string $value): string
     {
         return '`' . str_replace('`', '``', $value) . '`';
-    }
-
-    protected function formatEnvValue(string $value): string
-    {
-        if ($value === '') {
-            return '';
-        }
-
-        if (preg_match('/\s|#|"|\'|\\\\/', $value)) {
-            return '"' . addcslashes($value, "\\\"") . '"';
-        }
-
-        return $value;
     }
 
     protected function getRequiredDirectories(): array

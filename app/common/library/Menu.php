@@ -97,15 +97,12 @@ class Menu
                 }
             }
             if ($ids) {
-                //旧版本的菜单需要做删除处理
                 $config = Service::config($name);
                 $menus = $config['menus'] ?? [];
-                $where = ['id' => ['in', $ids]];
-                if ($menus) {
-                    //必须是旧版本中的菜单,可排除用户自主创建的菜单
-                    $where['name'] = ['in', $menus];
+                // 仅清理历史清单确认归属插件的菜单。
+                if (is_array($menus) && $menus) {
+                    AuthRule::whereIn('id', $ids)->whereIn('name', $menus)->delete();
                 }
-                AuthRule::where($where)->delete();
             }
 
             Db::commit();
@@ -114,7 +111,11 @@ class Menu
             return false;
         }
 
-        self::refresh($name, $menu);
+        if ($menu) {
+            self::refresh($name, $menu);
+        } else {
+            Service::config($name, ['menus' => []]);
+        }
         return true;
     }
 

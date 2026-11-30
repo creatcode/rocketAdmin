@@ -110,6 +110,46 @@ trait Backend
         return $params;
     }
 
+    private function validateModel(array $params, string $scene, ?\think\Model $row = null): void
+    {
+        if (!$this->modelValidate) {
+            return;
+        }
+        $name = str_replace("\\model\\", "\\validate\\", get_class($this->model));
+        $validate = is_bool($this->modelValidate) ? ($this->modelSceneValidate ? $name . '.' . $scene : $name) : $this->modelValidate;
+        $validator = validate($validate);
+        $connection = $this->model->getConnection();
+        if ($connection) {
+            // 保留当前事务的连接，仅调整本次校验的默认连接。
+            $db = clone app()->db;
+            $config = clone app()->config;
+            $config->set(['default' => $connection], 'database');
+            $db->setConfig($config);
+            $validator->setDb($db);
+        }
+
+        if ($row !== null) {
+            // 先应用验证场景，再限定为导入中实际修改的字段。
+            $restrictFields = function (array $fields): bool {
+                if ($this->currentScene) {
+                    $this->getScene($this->currentScene);
+                    $this->scene('');
+                }
+                if ($this->only) {
+                    $fields = array_intersect($fields, $this->only);
+                }
+                $this->only($fields);
+                return $fields !== [];
+            };
+            if (!$restrictFields->call($validator, array_keys($params))) {
+                return;
+            }
+            $params += $row->getData();
+        }
+
+        $validator->failException(true)->check($params);
+    }
+
     /**
      * 事务包装器：统一事务+异常处理
      * @param callable $callback 业务逻辑
@@ -117,13 +157,14 @@ trait Backend
      */
     private function runInTransaction(callable $callback, string $failMsg = '')
     {
-        Db::startTrans();
+        $connection = $this->model->db()->getConnection();
+        $connection->startTrans();
         try {
             $result = $callback();
-            Db::commit();
+            $connection->commit();
             return $result;
         } catch (\Throwable $e) {
-            Db::rollback();
+            $connection->rollback();
             $this->error($failMsg ?: $e->getMessage());
         }
     }
@@ -199,12 +240,7 @@ trait Backend
         }
 
         $this->runInTransaction(function () use ($params) {
-            //是否采用模型验证
-            if ($this->modelValidate) {
-                $name = str_replace("\\model\\", "\\validate\\", get_class($this->model));
-                $validate = is_bool($this->modelValidate) ? ($this->modelSceneValidate ? $name . '.add' : $name) : $this->modelValidate;
-                validate($validate)->failException(true)->check($params);
-            }
+            $this->validateModel($params, 'add');
             $result = $this->model->save($params);
             if ($result === false) {
                 throw new \think\Exception(__('No rows were inserted'));
@@ -245,12 +281,7 @@ trait Backend
         $params = $this->bindTrustedPrimaryKey($params, $row);
 
         $this->runInTransaction(function () use ($row, $params) {
-            //是否采用模型验证
-            if ($this->modelValidate) {
-                $name = str_replace("\\model\\", "\\validate\\", get_class($this->model));
-                $validate = is_bool($this->modelValidate) ? ($this->modelSceneValidate ? $name . '.edit' : $name) : $this->modelValidate;
-                validate($validate)->failException(true)->check($params);
-            }
+            $this->validateModel($params, 'edit');
             $result = $row->save($params);
             if (false === $result) {
                 throw new \think\Exception(__('No rows were updated'));
@@ -478,12 +509,13 @@ trait Backend
         //导入文件首行类型,默认是注释,如果需要使用字段名称请使用name
         $importHeadType = !empty($this->importHeadType) ? $this->importHeadType : 'comment';
 
-        $table = $this->model->getTable();
-        $default = Config::get('database.default');
-        $database = Config::get('database.connections.' . $default . '.database');
+        $query = $this->model->db();
+        $connection = $query->getConnection();
+        $table = $query->getTable();
+        $database = $connection->getConfig('database');
         $fieldArr = [];
         try {
-            $list = Db::query("SELECT COLUMN_NAME,COLUMN_COMMENT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?", [$table, $database]);
+            $list = $connection->query("SELECT COLUMN_NAME,COLUMN_COMMENT FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = ? AND TABLE_SCHEMA = ?", [$table, $database]);
             foreach ($list as $v) {
                 if ($importHeadType == 'comment') {
                     $comment = explode(':', $v['COLUMN_COMMENT'])[0];
@@ -546,7 +578,7 @@ trait Backend
         }
 
         try {
-            Db::transaction(function () use ($insert, $fieldArr) {
+            $connection->transaction(function () use ($insert, $fieldArr) {
                 $pk = $this->model->getPk();
                 $modelClass = get_class($this->model);
                 $scopeField = $this->dataLimitField;
@@ -568,6 +600,7 @@ trait Backend
                         if ($this->dataLimit) {
                             unset($params[$scopeField]);
                         }
+                        $this->validateModel($this->bindTrustedPrimaryKey($params, $row), 'edit', $row);
                         unset($params[$pk]);
                     } else {
                         unset($params[$pk]);
@@ -580,6 +613,7 @@ trait Backend
                         if (is_array($adminIds) && (!isset($params[$scopeField]) || !in_array($params[$scopeField], $adminIds))) {
                             throw new \think\Exception(__('You have no permission'));
                         }
+                        $this->validateModel($params, 'add');
                         $row = new $modelClass();
                     }
                     if ($row->save($params) === false) {

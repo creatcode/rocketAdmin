@@ -280,8 +280,40 @@ class User extends Api
      */
     public function third()
     {
-        // 第三方登录依赖 third 插件，未安装时明确返回失败，避免空响应
-        $this->error(__('Operation failed'));
+        $platform = $this->request->post('platform');
+        $code = $this->request->post('code', '', null);
+        if (!$this->request->isPost() || !is_string($platform) || $platform === '' || !is_string($code) || $code === '') {
+            $this->error(__('Invalid parameters'));
+        }
+
+        $info = get_addon_info('third');
+        if (empty($info['state'])
+            || !class_exists(\addons\third\library\Application::class)
+            || !class_exists(\addons\third\library\Service::class)) {
+            $this->error(__('Operation failed'));
+        }
+
+        $config = get_addon_config('third');
+        if (!isset($config[$platform])) {
+            $this->error(__('Invalid parameters'));
+        }
+
+        try {
+            $app = new \addons\third\library\Application($config);
+            $thirdInfo = $app->{$platform}->getUserInfo(['code' => $code]);
+            $connected = $thirdInfo && \addons\third\library\Service::connect($platform, $thirdInfo);
+        } catch (\Throwable $e) {
+            $this->error(__('Operation failed'));
+        }
+
+        if (!$connected || !$this->auth->isLogin()) {
+            $this->error(__('Operation failed'));
+        }
+
+        $this->success(__('Logged in successful'), [
+            'userinfo'  => $this->auth->getUserinfo(),
+            'thirdinfo' => $thirdInfo,
+        ]);
     }
 
     /**

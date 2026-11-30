@@ -3,12 +3,15 @@
 namespace {%modelNamespace%};
 
 use think\Model;
+{%softDeleteClassPath%}
 
 /**
  * 生成的关联数据模型
  */
 class {%relationName%} extends Model
 {
+    {%softDelete%}
+
     {%modelConnection%}
 
     // 数据表的实际主键，兼容非 id 主键。

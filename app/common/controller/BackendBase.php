@@ -115,7 +115,6 @@ abstract class BackendBase extends BaseController
         $filter = $filter ?: [];
         $where = [];
         $alias = [];
-        $bind = [];
         $name = '';
         $aliasName = '';
         if (!empty($this->model) && $relationSearch) {
@@ -145,7 +144,6 @@ abstract class BackendBase extends BaseController
             unset($v);
             $where[] = [implode("|", $searcharr), "LIKE", "%{$search}%"];
         }
-        $index = 0;
         foreach ($filter as $k => $v) {
             if (!preg_match('/^[a-zA-Z0-9_\-\.]+$/', $k)) {
                 continue;
@@ -191,13 +189,10 @@ abstract class BackendBase extends BaseController
                 case 'FINDINSET':
                 case 'FIND_IN_SET':
                     $v = is_array($v) ? $v : explode(',', str_replace(' ', ',', $v));
-                    $findArr = array_values(array_filter($v, function ($item) {
-                        return $item !== '' && $item !== null;
-                    }));
-                    foreach ($findArr as $idx => $item) {
-                        $bindName = "item_" . $index . "_" . $idx;
-                        $bind[$bindName] = $item;
-                        $where[] = "FIND_IN_SET(:{$bindName}, `" . str_replace('.', '`.`', $k) . "`)";
+                    foreach ($v as $item) {
+                        if (is_scalar($item) && $item !== '') {
+                            $where[] = [$k, 'FIND IN SET', $item];
+                        }
                     }
                     break;
                 case 'IN':
@@ -257,26 +252,16 @@ abstract class BackendBase extends BaseController
                 default:
                     break;
             }
-            $index++;
         }
         if (!empty($this->model)) {
             $this->model->alias($alias);
         }
-        $model = $this->model;
-        $where = function ($query) use ($where, $alias, $bind, &$model) {
-            if (!empty($model)) {
-                $model->alias($alias);
-                $model->bind($bind);
-            }
-            foreach ($where as $k => $v) {
-                if (is_array($v)) {
-                    call_user_func_array([$query, 'where'], $v);
-                } else {
-                    $query->where($v);
-                }
+        $where = function ($query) use ($where) {
+            foreach ($where as $condition) {
+                $query->where(...$condition);
             }
         };
-        return [$where, $sort, $order, $offset, $limit, $page, $alias, $bind];
+        return [$where, $sort, $order, $offset, $limit, $page, $alias, []];
     }
 
     /**

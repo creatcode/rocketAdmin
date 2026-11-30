@@ -240,7 +240,7 @@ class User extends Frontend
         if ($this->request->isAjax()) {
             $mimetypeQuery = [];
             $where = [];
-            $filter = $this->request->request('filter');
+            $filter = $this->request->request('filter', '{}');
             $filterArr = (array)json_decode($filter, true);
             if (isset($filterArr['mimetype']) && preg_match("/(\/|\,|\*)/", $filterArr['mimetype'])) {
                 $this->request->get(['filter' => json_encode(array_diff_key($filterArr, ['mimetype' => '']))]);
@@ -251,34 +251,36 @@ class User extends Frontend
                     }
                 };
             } elseif (isset($filterArr['mimetype'])) {
-                $where['mimetype'] = ['like', '%' . $filterArr['mimetype'] . '%'];
+                $where['mimetype'] = ['mimetype', 'like', '%' . $filterArr['mimetype'] . '%'];
             }
 
             if (isset($filterArr['filename'])) {
-                $where['filename'] = ['like', '%' . $filterArr['filename'] . '%'];
+                $where['filename'] = ['filename', 'like', '%' . $filterArr['filename'] . '%'];
             }
 
             if (isset($filterArr['createtime'])) {
                 $timeArr = explode(' - ', $filterArr['createtime']);
-                $where['createtime'] = ['between', [strtotime($timeArr[0]), strtotime($timeArr[1])]];
+                if (count($timeArr) === 2) {
+                    $where['createtime'] = ['createtime', 'between', [strtotime($timeArr[0]), strtotime($timeArr[1])]];
+                }
             }
             $search = $this->request->get('search');
             if ($search) {
-                $where['filename'] = ['like', '%' . $search . '%'];
+                $where['filename'] = ['filename', 'like', '%' . $search . '%'];
             }
 
             $model = new Attachment();
             $offset = $this->request->get("offset", 0);
             $limit = $this->request->get("limit", 0);
             $total = $model
-                ->where($where)
+                ->where(array_values($where))
                 ->where($mimetypeQuery)
                 ->where('user_id', $this->auth->id)
                 ->order("id", "DESC")
                 ->count();
 
             $list = $model
-                ->where($where)
+                ->where(array_values($where))
                 ->where($mimetypeQuery)
                 ->where('user_id', $this->auth->id)
                 ->order("id", "DESC")

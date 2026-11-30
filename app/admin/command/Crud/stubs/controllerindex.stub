@@ -13,13 +13,13 @@
             if ($this->request->request('keyField')) {
                 return $this->selectpage();
             }
-            list($where, $sort, $order, $offset, $limit) = $this->buildparams();
+            [$where, $sort, $order, , $limit, $page] = $this->buildparams();
 
             $list = $this->model
                     {%relationWithList%}
                     ->where($where)
                     ->order($sort, $order)
-                    ->paginate($limit);
+                    ->paginate(['list_rows' => $limit, 'page' => $page]);
 
             foreach ($list as $row) {
                 {%visibleFieldList%}

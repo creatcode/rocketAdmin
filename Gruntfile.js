@@ -53,12 +53,15 @@ module.exports = function (grunt) {
                     callback();
                 }, function (err) {
                     console.error(err);
-                    callback();
+                    callback(false);
                 });
             } catch (err) {
                 console.error(err);
-                callback();
+                callback(false);
             }
+        } else {
+            grunt.log.error('RequireJS config not found in require-' + module + '.js');
+            callback(false);
         }
     };
 
