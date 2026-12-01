@@ -153,10 +153,10 @@ class Admin extends Backend
                     if ($result === false) {
                         $this->error(__('Operation failed'));
                     }
-                    $group = $this->request->post("group/a");
+                    $group = $this->request->post("group/a", []);
 
                     //过滤不允许的组别,避免越权
-                    $group = array_intersect($this->childrenGroupIds, $group);
+                    $group = array_values(array_unique(array_intersect($this->childrenGroupIds, $group)));
                     if (!$group) {
                         $this->error(__('The parent group exceeds permission limit'));
                     }
@@ -226,10 +226,10 @@ class Admin extends Backend
                     // 先移除所有权限
                     $this->authGroupAccessModel->where('uid', $row->id)->delete();
 
-                    $group = $this->request->post("group/a");
+                    $group = $this->request->post("group/a", []);
 
                     // 过滤不允许的组别,避免越权
-                    $group = array_intersect($this->childrenGroupIds, $group);
+                    $group = array_values(array_unique(array_intersect($this->childrenGroupIds, $group)));
                     if (!$group) {
                         $this->error(__('The parent group exceeds permission limit'));
                     }

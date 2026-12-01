@@ -474,9 +474,13 @@ trait Backend
         if (!$this->request->isPost()) {
             $this->error(__('Invalid parameters'));
         }
-        $file = $this->request->request('file');
+        $file = $this->request->post('file');
         if (!is_string($file) || $file === '') {
             $this->error(__('Parameter %s can not be empty', 'file'));
+        }
+        //禁止目录穿越及非法字符
+        if (strpos($file, '..') !== false || strpos($file, "\0") !== false || preg_match('/[<>:"|?*\\\\]/', $file)) {
+            $this->error(__('No results were found'));
         }
         //文件必须位于 public 目录内（realpath 边界含目录分隔符，拒绝穿越）
         $publicPath = realpath(public_path());

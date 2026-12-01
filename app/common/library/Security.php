@@ -407,12 +407,6 @@ class Security
             }
         }
 
-        // Unfortunately, none of the following PRNGs is guaranteed to exist ...
-        if (defined('MCRYPT_DEV_URANDOM') && ($output = random_bytes($length)) !== false) {
-            return $output;
-        }
-
-
         if (is_readable('/dev/urandom') && ($fp = fopen('/dev/urandom', 'rb')) !== false) {
             // Try not to waste entropy ...
             stream_set_chunk_size($fp, $length);
@@ -785,6 +779,7 @@ class Security
      */
     public function remove_invisible_characters($str, $url_encoded = true)
     {
+        $str = (string)$str;
         $non_displayables = array();
 
         // every control character except newline (dec 10),

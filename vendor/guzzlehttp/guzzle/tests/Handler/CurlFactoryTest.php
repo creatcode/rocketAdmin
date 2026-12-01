@@ -358,6 +358,60 @@ class CurlFactoryTest extends TestCase
         }
     }
 
+    public function testDeprecatesRawSslOptionsOnAffectedCurlVersion(): void
+    {
+        $deprecation = null;
+        $previousVersionInfo = self::setCurlVersionInfo(['version' => '7.83.0', 'features' => 0]);
+        \set_error_handler(static function (int $severity, string $message) use (&$deprecation): bool {
+            $deprecation = $message;
+
+            return true;
+        }, \E_USER_DEPRECATED);
+
+        try {
+            $factory = new CurlFactory(3);
+            $easy = $factory->create(
+                new Psr7\Request('GET', Server::$url),
+                ['curl' => [\CURLOPT_SSL_OPTIONS => \CURLSSLOPT_ALLOW_BEAST]]
+            );
+            $factory->release($easy);
+        } finally {
+            \restore_error_handler();
+            self::setCurlVersionInfo($previousVersionInfo);
+        }
+
+        self::assertNotNull($deprecation, 'Expected a deprecation for raw CURLOPT_SSL_OPTIONS on libcurl older than 7.83.1.');
+        self::assertStringContainsString('CURLOPT_SSL_OPTIONS', $deprecation);
+        self::assertStringContainsString('on libcurl older than 7.83.1 is deprecated', $deprecation);
+        self::assertStringContainsString('guzzlehttp/guzzle 8.0 will reject this configuration', $deprecation);
+        self::assertSame(\CURLSSLOPT_ALLOW_BEAST, $_SERVER['_curl'][\CURLOPT_SSL_OPTIONS]);
+    }
+
+    public function testDoesNotDeprecateRawSslOptionsOnFixedCurlVersion(): void
+    {
+        $deprecation = null;
+        $previousVersionInfo = self::setCurlVersionInfo(['version' => '7.83.1', 'features' => 0]);
+        \set_error_handler(static function (int $severity, string $message) use (&$deprecation): bool {
+            $deprecation = $message;
+
+            return true;
+        }, \E_USER_DEPRECATED);
+
+        try {
+            $factory = new CurlFactory(3);
+            $easy = $factory->create(
+                new Psr7\Request('GET', Server::$url),
+                ['curl' => [\CURLOPT_SSL_OPTIONS => \CURLSSLOPT_ALLOW_BEAST]]
+            );
+            $factory->release($easy);
+        } finally {
+            \restore_error_handler();
+            self::setCurlVersionInfo($previousVersionInfo);
+        }
+
+        self::assertNull($deprecation);
+    }
+
     public function testRejectsCurlProxyHeaderEntriesContainingNewlines(): void
     {
         $proxyHeaderOption = self::proxyHeaderOption();
@@ -510,6 +564,65 @@ class CurlFactoryTest extends TestCase
         self::normalizeCurlHeaderOptions($conf);
 
         self::assertSame(['Accept: application/json'], $conf[\CURLOPT_HTTPHEADER]);
+    }
+
+    /**
+     * @dataProvider headerFieldWithNulProvider
+     */
+    public function testRejectsAHeaderFieldWithANulByteFromACustomRequest(string $name, string $value): void
+    {
+        $factory = new CurlFactory(3);
+
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('Request header fields must not contain a NUL byte.');
+
+        $factory->create(self::requestWithUnvalidatedHeader($name, $value), []);
+    }
+
+    public static function headerFieldWithNulProvider(): iterable
+    {
+        yield 'name with nul' => ["X-Foo\0", 'bar'];
+        yield 'value with nul' => ['X-Foo', "bar\0baz"];
+    }
+
+    /**
+     * @dataProvider invalidHeaderNameProvider
+     */
+    public function testRejectsAnInvalidHeaderNameFromACustomRequest(string $name): void
+    {
+        $factory = new CurlFactory(3);
+
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('Request header names must be valid HTTP tokens.');
+
+        $factory->create(self::requestWithUnvalidatedHeader($name, 'bar'), []);
+    }
+
+    public static function invalidHeaderNameProvider(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'colon' => ['Content-Length:'];
+        yield 'colon and value' => ['X-Other: value; X-Rest'];
+        yield 'trailing space' => ['Content-Length '];
+    }
+
+    /**
+     * @dataProvider headerFieldWithLineBreakProvider
+     */
+    public function testRejectsAHeaderFieldWithALineBreakFromACustomRequestAsACurlHeaderEntry(string $name, string $value): void
+    {
+        $factory = new CurlFactory(3);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('CURLOPT_HTTPHEADER entries must not contain a carriage return or line feed.');
+
+        $factory->create(self::requestWithUnvalidatedHeader($name, $value), []);
+    }
+
+    public static function headerFieldWithLineBreakProvider(): iterable
+    {
+        yield 'name with crlf' => ["X-Foo\r\nX-Injected", 'bar'];
+        yield 'invalid name and value with crlf' => ['X-Other: value; X-Rest', "bar\r\nX-Injected: value"];
     }
 
     public function testAppliesConfiguredCurlShareHandle(): void
@@ -1534,6 +1647,139 @@ class CurlFactoryTest extends TestCase
         $f->create(new Psr7\Request('GET', 'https://example.com'), ['proxy' => $proxy]);
     }
 
+    public static function proxyWithMissingOrAmbiguousHostProvider(): iterable
+    {
+        yield 'credentials only' => [['proxy' => 'http://user:secret@']];
+        yield 'credentials only, scheme-less' => [['proxy' => 'user:secret@']];
+        yield 'credentials and a slash' => [['proxy' => 'http://user:secret@/']];
+        yield 'slash only' => [['proxy' => 'http:///']];
+        yield 'port only' => [['proxy' => 'http://:3128']];
+        yield 'port only, scheme-less' => [['proxy' => ':3128']];
+        yield 'dot host' => [['proxy' => 'http://.']];
+        yield 'dot host with a port' => [['proxy' => 'http://user:secret@.:3128']];
+        yield 'dot host with a slash' => [['proxy' => 'http://./']];
+        yield 'empty brackets' => [['proxy' => 'socks5://user:secret@[]:1080']];
+        yield 'dot host in brackets' => [['proxy' => 'http://[.]:3128']];
+        yield 'open bracket' => [['proxy' => 'http://[']];
+        yield 'no host after the first at sign' => [['proxy' => 'http://user:se@:cret@proxy.example.com:3128']];
+        yield 'another host after the first at sign' => [['proxy' => 'http://user:p@other.example:8080@proxy.example.com:3128']];
+        yield 'raw proxy' => [['curl' => [\CURLOPT_PROXY => 'http://user:secret@']]];
+
+        if (\defined('CURLOPT_PRE_PROXY')) {
+            yield 'raw pre-proxy' => [['curl' => [(int) \constant('CURLOPT_PRE_PROXY') => 'socks5://user:secret@']]];
+        }
+    }
+
+    /**
+     * @dataProvider proxyWithMissingOrAmbiguousHostProvider
+     */
+    public function testRejectsProxiesWithMissingOrAmbiguousHost(array $options): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('The proxy URL is malformed.');
+
+        $f = new CurlFactory(3);
+        $f->create(new Psr7\Request('GET', 'https://example.com'), $options);
+    }
+
+    public function testRejectsProxyWithEmptyUsernameOnAffectedCurlVersion(): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('Proxy URLs with an empty username are not supported by the installed libcurl; libcurl 7.31.0 or newer is required.');
+
+        self::createOnFactory(new CurlFactory(3), '7.30.0', 'https://example.com', [
+            'proxy' => 'http://:secret@proxy.example.com:3128',
+        ]);
+    }
+
+    public function testAllowsProxyWithEmptyUsernameOnFixedCurlVersion(): void
+    {
+        self::createOnFactory(new CurlFactory(3), '7.31.0', 'https://example.com', [
+            'proxy' => 'http://:secret@proxy.example.com:3128',
+        ]);
+
+        self::assertSame('http://:secret@proxy.example.com:3128', $_SERVER['_curl'][\CURLOPT_PROXY]);
+    }
+
+    public function testAllowsProxyWithUsernameOnAffectedCurlVersion(): void
+    {
+        self::createOnFactory(new CurlFactory(3), '7.30.0', 'https://example.com', [
+            'proxy' => 'http://user:secret@proxy.example.com:3128',
+        ]);
+
+        self::assertSame('http://user:secret@proxy.example.com:3128', $_SERVER['_curl'][\CURLOPT_PROXY]);
+    }
+
+    public static function undecodableProxyCredentialsProvider(): iterable
+    {
+        yield 'password' => [['proxy' => 'http://user:secret%0A@proxy.example.com:3128']];
+        yield 'username' => [['proxy' => 'socks5://user%00:secret@proxy.example.com:1080']];
+        yield 'lowercase hex, scheme-less' => [['proxy' => 'user:secret%1f@proxy.example.com:3128']];
+        yield 'proxy array' => [['proxy' => ['https' => 'http://user:secret%0A@proxy.example.com:3128']]];
+        yield 'raw proxy' => [['curl' => [\CURLOPT_PROXY => 'http://user:secret%0A@proxy.example.com:3128']]];
+
+        if (\defined('CURLOPT_PRE_PROXY')) {
+            yield 'raw pre-proxy' => [['curl' => [(int) \constant('CURLOPT_PRE_PROXY') => 'socks5://user:secret%0A@proxy.example.com:1080']]];
+        }
+    }
+
+    /**
+     * @dataProvider undecodableProxyCredentialsProvider
+     */
+    public function testRejectsProxyCredentialsWithEncodedControlCharacters(array $options): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('Proxy credentials must not contain percent-encoded control characters.');
+
+        $f = new CurlFactory(3);
+        $f->create(new Psr7\Request('GET', 'https://example.com'), $options);
+    }
+
+    public function testRejectsEnvironmentProxyCredentialsWithEncodedControlCharacters(): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('Proxy credentials must not contain percent-encoded control characters.');
+
+        self::withProxyEnvironment(['https_proxy' => 'http://user:secret%0A@proxy.example.com:3128'], static function (): void {
+            $f = new CurlFactory(3);
+            $f->create(new Psr7\Request('GET', 'https://example.com'), []);
+        });
+    }
+
+    public static function decodableProxyCredentialsProvider(): iterable
+    {
+        yield 'space' => ['http://user:sec%20ret@proxy.example.com:3128'];
+        yield 'delete' => ['http://user:secret%7F@proxy.example.com:3128'];
+        yield 'incomplete escape' => ['http://user:secret%1@proxy.example.com:3128'];
+        yield 'encoded percent sign' => ['http://user:secret%250A@proxy.example.com:3128'];
+        yield 'zone identifier' => ['http://user:secret@[fe80::1%10]:3128'];
+    }
+
+    /**
+     * @dataProvider decodableProxyCredentialsProvider
+     */
+    public function testAllowsOtherPercentEncodedProxyCredentials(string $proxy): void
+    {
+        $f = new CurlFactory(3);
+        $f->create(new Psr7\Request('GET', 'https://example.com'), ['proxy' => $proxy]);
+
+        self::assertSame($proxy, $_SERVER['_curl'][\CURLOPT_PROXY]);
+    }
+
+    public function testDoesNotRejectBypassedProxyCredentialsWithEncodedControlCharacters(): void
+    {
+        $f = new CurlFactory(3);
+        $f->create(new Psr7\Request('GET', 'https://example.com'), [
+            'proxy' => [
+                'https' => 'http://user:secret%0A@proxy.example.com:3128',
+                'no' => ['example.com'],
+            ],
+        ]);
+
+        self::assertSame('', $_SERVER['_curl'][\CURLOPT_PROXY]);
+        self::assertNoProxyOption('*');
+    }
+
     public static function rejectedHttpsProxyEnvironmentProvider(): array
     {
         return [
@@ -1568,7 +1814,11 @@ class CurlFactoryTest extends TestCase
     {
         return [
             ['http://proxy.example.com:3128'],
+            ['http://proxy.example.com.:3128'],
+            ['http://proxy.example.com:3128/'],
+            ['http:///proxy.example.com:3128'],
             ['127.0.0.1:8125'],
+            ['http://user:secret@[::1]:3128'],
             ['socks5://proxy.example.com:1080'],
             [''],
         ];
@@ -1665,6 +1915,78 @@ class CurlFactoryTest extends TestCase
         }
     }
 
+    public function testRedactsPreProxyCredentialsInCurlErrorMessages(): void
+    {
+        if (!\defined('CURLOPT_PRE_PROXY')) {
+            self::markTestSkipped('CURLOPT_PRE_PROXY is not available.');
+        }
+
+        $handler = new Handler\CurlHandler();
+
+        try {
+            $handler(new Psr7\Request('GET', Server::$url), [
+                'proxy' => 'http://127.0.0.1:1',
+                'curl' => [(int) \constant('CURLOPT_PRE_PROXY') => 'foo://user:secret@127.0.0.1:1'],
+            ])->wait();
+            self::fail('Expected a transfer exception');
+        } catch (\GuzzleHttp\Exception\TransferException $e) {
+            self::assertStringNotContainsString('secret', $e->getMessage());
+            if (\strpos($e->getMessage(), 'foo://') !== false) {
+                self::assertStringContainsString('foo://user:***@127.0.0.1:1', $e->getMessage());
+            }
+        }
+    }
+
+    /**
+     * @dataProvider preProxyBesideProxyCredentialsProvider
+     */
+    public function testRedactsPreProxyCredentialsBesideProxyCredentials(string $proxy, string $preProxy, string $error, string $expected): void
+    {
+        if (!\defined('CURLOPT_PRE_PROXY')) {
+            self::markTestSkipped('CURLOPT_PRE_PROXY is not available.');
+        }
+
+        $factory = new CurlFactory(1);
+        $easy = $factory->create(new Psr7\Request('GET', Server::$url), [
+            'proxy' => $proxy,
+            'curl' => [(int) \constant('CURLOPT_PRE_PROXY') => $preProxy],
+        ]);
+        $easy->errno = \CURLE_COULDNT_CONNECT;
+
+        $reason = self::rejectionReason($easy, ['errno' => $easy->errno, 'error' => $error]);
+
+        self::assertSame($expected, $reason->getHandlerContext()['error']);
+        self::assertStringContainsString('cURL error 7: '.$expected.' (see', $reason->getMessage());
+    }
+
+    public static function preProxyBesideProxyCredentialsProvider(): iterable
+    {
+        yield 'the same credentials' => [
+            'http://user:secret@127.0.0.1:1',
+            'foo://user:secret@127.0.0.1:1',
+            "Unsupported proxy scheme for 'foo://user:secret@127.0.0.1:1'",
+            "Unsupported proxy scheme for 'foo://user:***@127.0.0.1:1'",
+        ];
+        yield 'a password that ends with the proxy credentials' => [
+            'http://user:secret@127.0.0.1:1',
+            'foo://alice:prefixuser:secret@127.0.0.1:1',
+            "Unsupported proxy scheme for 'foo://alice:prefixuser:secret@127.0.0.1:1'",
+            "Unsupported proxy scheme for 'foo://alice:***",
+        ];
+        yield 'a password cut off at a byte the proxy user starts with' => [
+            'http://alice:one@127.0.0.1:1',
+            'foo://bob:'.\str_repeat('a', 300).'@127.0.0.1:1',
+            \substr("Unsupported proxy scheme for 'foo://bob:".\str_repeat('a', 300), 0, 255),
+            "Unsupported proxy scheme for 'foo://***",
+        ];
+        yield 'a proxy password that ends with the pre-proxy credentials' => [
+            'foo://alice:prefixuser:secret@127.0.0.1:1',
+            'socks5://user:secret@127.0.0.1:1',
+            "Unsupported proxy scheme for 'foo://alice:prefixuser:secret@127.0.0.1:1'",
+            "Unsupported proxy scheme for 'foo://alice:***",
+        ];
+    }
+
     public function testRedactsProxyCredentialsWhenProxyDefeatsUrlParsing(): void
     {
         $handler = new Handler\CurlHandler();
@@ -1707,6 +2029,16 @@ class CurlFactoryTest extends TestCase
         self::assertSame('Failed to connect via http://user:***@proxy.example.com:8125', $redacted);
     }
 
+    public function testRedactsProxyCredentialsWhenProxySchemeContainsPlusSign(): void
+    {
+        $proxy = 'foo+bar://user:secret@proxy.example.com:8125';
+
+        $redacted = self::redactProxyUserInfo('Failed to connect via '.$proxy, $proxy);
+
+        self::assertStringNotContainsString('secret', $redacted);
+        self::assertSame('Failed to connect via foo+bar://***@proxy.example.com:8125', $redacted);
+    }
+
     public function testRedactsProxyCredentialsContainingRawControlBytes(): void
     {
         $proxy = "http://user:se\x01cr\x7Fet@proxy.example.com:8125";
@@ -1715,6 +2047,46 @@ class CurlFactoryTest extends TestCase
 
         self::assertStringNotContainsString("se\x01cr\x7Fet", $redacted);
         self::assertSame('Failed to connect via http://user:***@proxy.example.com:8125', $redacted);
+    }
+
+    /**
+     * @dataProvider proxyCredentialsCutOffByCurlProvider
+     */
+    public function testRedactsProxyCredentialsCutOffByCurl(string $proxy, string $expected): void
+    {
+        $redacted = self::redactProxyUserInfo(\substr("Unsupported proxy syntax in '".$proxy."'", 0, 255), $proxy);
+
+        self::assertSame("Unsupported proxy syntax in '".$expected, $redacted);
+    }
+
+    public static function proxyCredentialsCutOffByCurlProvider(): iterable
+    {
+        yield 'inside a password with an at sign' => ['http://user:x@'.\str_repeat('s', 300).'@proxy.example.com:99999', 'http://***'];
+        yield 'after a password that ends like the user name' => ['http://user:'.\str_repeat('s', 210).'user@proxy.example.com:8125', 'http://***'];
+        yield 'after the userinfo when it ends like it begins' => ['http://user:x@'.\str_repeat('s', 205).'user:x@proxy.example.com:8125', 'http://user:***@'];
+        yield 'without a scheme' => ['user:'.\str_repeat('s', 300).'@proxy.example.com:8125', '***'];
+    }
+
+    /**
+     * @dataProvider proxyCredentialsNamedAsHostByCurlProvider
+     */
+    public function testRedactsProxyCredentialsNamedAsHostByCurl(string $proxy, string $error, string $expected): void
+    {
+        self::assertSame($expected, self::redactProxyUserInfo($error, $proxy));
+    }
+
+    public static function proxyCredentialsNamedAsHostByCurlProvider(): iterable
+    {
+        yield 'after the first at sign' => ['http://user:se@pro@proxy.example.com:8125', 'Could not resolve proxy: pro@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'after the first of three at signs' => ['http://user:s@cr@et@proxy.example.com:8125', 'Could not resolve proxy: cr@et@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'with a separator after the first at sign' => ['http://user:p@ss/word@proxy.example.com:8125', 'Could not resolve proxy: ss/word@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'before a path with an at sign' => ['http://user:se@cret@proxy.example.com:8125/health@check', 'Could not resolve proxy: cret@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'percent-encoded' => ['http://user:se@cr%2565t@proxy.example.com:8125', 'Could not resolve proxy: cr%2565t@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'percent-decoded' => ['http://user:se@cr%2565t@proxy.example.com:8125', 'Could not resolve proxy: cr%65t@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'percent-decoded twice' => ['http://user:se@cr%2565t@proxy.example.com:8125', 'Could not resolve proxy: cret@proxy.example.com', 'Could not resolve proxy: ***@proxy.example.com'];
+        yield 'not in an error that has the whole proxy' => ['user:se@cret@proxy.example.com:8125', "Unsupported proxy syntax in 'user:se@cret@proxy.example.com:8125'", "Unsupported proxy syntax in 'user:***@proxy.example.com:8125'"];
+        yield 'not in an error that has another URL' => ['http://user:se@cret@proxy.example.com:8125', 'Failed for http://user:se%40cret@example.com/', 'Failed for http://user:se%40cret@example.com/'];
+        yield 'not without anything after the at sign' => ['http://user:secret@@proxy.example.com:8125', 'Could not resolve proxy: @proxy.example.com', 'Could not resolve proxy: @proxy.example.com'];
     }
 
     public function testRedactsUnparsableProxyCredentialsIndependentlyOfCurlErrorText(): void
@@ -1767,18 +2139,20 @@ class CurlFactoryTest extends TestCase
     /**
      * @dataProvider proxyParseableAtProvider
      */
-    public function testLeavesCurlErrorsUntouchedForParseableProxiesWithAtPastTheAuthority(string $proxy): void
+    public function testRedactsCurlErrorsForParseableProxiesWithAtPastTheAuthority(string $proxy, string $expected): void
     {
-        $error = "Failed to connect via '".$proxy."'";
+        $redacted = self::redactProxyUserInfo("Failed to connect via '".$proxy."'", $proxy);
 
-        self::assertSame($error, self::redactProxyUserInfo($error, $proxy));
+        self::assertSame("Failed to connect via '".$expected."'", $redacted);
     }
 
     public static function proxyParseableAtProvider(): iterable
     {
-        yield 'at sign in path' => ['http://proxy.example.com:8125/health@check'];
-        yield 'at sign in query' => ['http://proxy.example.com:8125?q=user@example.com'];
-        yield 'at sign in fragment' => ['http://proxy.example.com:8125#frag@ment'];
+        yield 'at sign in path' => ['http://proxy.example.com:8125/health@check', 'http://proxy.example.com:8125/***@check'];
+        yield 'at sign in query' => ['http://proxy.example.com:8125?q=user@example.com', 'http://proxy.example.com:8125?***@example.com'];
+        yield 'at sign in fragment' => ['http://proxy.example.com:8125#frag@ment', 'http://proxy.example.com:8125#***@ment'];
+        yield 'password that begins with a slash' => ["http://user:/se@cret\n@proxy.example.com:8125", 'http://user:/***@proxy.example.com:8125'];
+        yield 'empty userinfo' => ['http://@proxy.example.com:8125', 'http://@proxy.example.com:8125'];
     }
 
     public function testLeavesCurlErrorsUntouchedForProxiesWithoutCredentials(): void
@@ -1786,6 +2160,13 @@ class CurlFactoryTest extends TestCase
         $error = 'Failed to connect to proxy.example.com:8125';
 
         self::assertSame($error, self::redactProxyUserInfo($error, 'http://proxy.example.com:8125'));
+    }
+
+    public function testLeavesCurlErrorsUntouchedThatDoNotRepeatTheProxy(): void
+    {
+        $error = 'Failed to connect to example.com/health@check';
+
+        self::assertSame($error, self::redactProxyUserInfo($error, 'http://proxy.example.com:8125/health@check'));
     }
 
     /**
@@ -3081,6 +3462,25 @@ class CurlFactoryTest extends TestCase
         self::assertCount(1, self::readIdleHandles($factory));
     }
 
+    public function testRejectedProxyDoesNotPurgeIdleHandles(): void
+    {
+        $factory = new CurlFactory(3);
+
+        $first = self::createOnFactory($factory, '8.19.0', 'https://example.com', [
+            'proxy' => 'http://user1:pass1@proxy.example.com:8080',
+        ]);
+        $factory->release($first);
+
+        try {
+            self::createOnFactory($factory, '8.19.0', 'https://example.com', [
+                'proxy' => 'http://user2:pass2%0A@proxy.example.com:8080',
+            ]);
+            self::fail('Expected RequestException');
+        } catch (RequestException $e) {
+            self::assertCount(1, self::readIdleHandles($factory));
+        }
+    }
+
     public function testReleaseDropsHandleFromSupersededOwner(): void
     {
         $factory = new CurlFactory(3);
@@ -4315,6 +4715,40 @@ class CurlFactoryTest extends TestCase
         self::assertEquals(\CURL_HTTP_VERSION_1_1, $_SERVER['_curl'][\CURLOPT_HTTP_VERSION]);
     }
 
+    /**
+     * @dataProvider methodWithLineBreakProvider
+     */
+    public function testRejectsMethodWithLineBreak(string $method): void
+    {
+        $factory = new CurlFactory(3);
+        $request = self::requestWithMethod($method);
+
+        try {
+            $factory->create($request, []);
+            self::fail('Must throw a RequestException.');
+        } catch (RequestException $e) {
+            self::assertSame($request, $e->getRequest());
+            self::assertSame('HTTP method must not contain a carriage return or line feed.', $e->getMessage());
+        }
+    }
+
+    public static function methodWithLineBreakProvider(): iterable
+    {
+        yield 'crlf' => ["GET /other HTTP/1.1\r\nX-Injected: value\r\nX-Ignored:"];
+        yield 'line feed' => ["GET\n"];
+        yield 'carriage return' => ["GET\r/other"];
+    }
+
+    public function testRejectsMethodWithNulWhenSettingTheCurlOption(): void
+    {
+        $factory = new CurlFactory(3);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unable to set cURL option CURLOPT_CUSTOMREQUEST');
+
+        $factory->create(self::requestWithMethod("GE\0T"), []);
+    }
+
     public function testMultiplexWaitSetsPipewaitForHttp2Requests()
     {
         if (!CurlVersion::supportsHttp2() || !CurlVersion::supportsMultiplex()) {
@@ -5250,6 +5684,21 @@ class CurlFactoryTest extends TestCase
         self::assertEquals(3, $sent->getHeaderLine('Content-Length'));
         self::assertFalse($sent->hasHeader('Transfer-Encoding'));
         self::assertEquals('foo', (string) $sent->getBody());
+    }
+
+    public function testRemovesContentLengthCaseVariantsFromCustomRequest()
+    {
+        $factory = new CurlFactory(3);
+        $request = new class('PUT', Server::$url, ['Content-Length' => '3'], 'foo') extends Psr7\Request {
+            public function getHeaders(): array
+            {
+                return parent::getHeaders() + ['CONTENT-LENGTH' => ['1']];
+            }
+        };
+
+        $factory->create($request, []);
+
+        self::assertNotContains('CONTENT-LENGTH: 1', $_SERVER['_curl'][\CURLOPT_HTTPHEADER]);
     }
 
     public function testSendsPostWithNoBodyOrDefaultContentType()
@@ -6570,6 +7019,46 @@ class CurlFactoryTest extends TestCase
         } finally {
             self::setCurlVersionInfo($previousVersionInfo);
         }
+    }
+
+    private static function requestWithMethod(string $method): RequestInterface
+    {
+        return new class($method) extends Psr7\Request {
+            /** @var string */
+            private $unvalidatedMethod;
+
+            public function __construct(string $method)
+            {
+                parent::__construct('GET', Server::$url);
+
+                $this->unvalidatedMethod = $method;
+            }
+
+            public function getMethod(): string
+            {
+                return $this->unvalidatedMethod;
+            }
+        };
+    }
+
+    private static function requestWithUnvalidatedHeader(string $name, string $value): RequestInterface
+    {
+        return new class($name, $value) extends Psr7\Request {
+            /** @var array<string, string[]> */
+            private $unvalidatedHeaders;
+
+            public function __construct(string $name, string $value)
+            {
+                parent::__construct('GET', Server::$url);
+
+                $this->unvalidatedHeaders = [$name => [$value]];
+            }
+
+            public function getHeaders(): array
+            {
+                return parent::getHeaders() + $this->unvalidatedHeaders;
+            }
+        };
     }
 
     private static function proxyHeaderOption(): int

@@ -37,11 +37,8 @@ module.exports = function (grunt) {
         if (matches) {
             if (type === 'js') {
                 var data = matches[1].replaceAll(/(urlArgs|baseUrl):(.*)\r?\n/gi, '');
-                const parse = require('parse-config-file'), fs = require('fs');
-                require('jsonminify');
-
-                data = JSON.minify("{\n" + data + "\n}");
-                let options = parse(data);
+                const vm = require('vm');
+                let options = vm.runInNewContext("({\n" + data + "\n})", {}, {timeout: 1000});
                 options.paths.tableexport = "empty:";
                 Object.assign(config.compile.options, options);
             }

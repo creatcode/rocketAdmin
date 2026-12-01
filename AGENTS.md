@@ -16,10 +16,18 @@ Both versions remain unfinished refactors of one system. Synchronize every chang
 
 ## Build, Test, and Development Commands
 
-Run from the relevant repository:
+Run from the relevant repository. Commands below use `php` as shorthand; select the matching executable explicitly on this workstation:
 
-- `composer install`: install locked dependencies, discover services, and publish vendor resources.
-- TP6: `npm ci`, then `npm run build`: copy dependencies and bundle/minify JS/CSS with Grunt. TP8 has no root npm/Grunt setup.
+- TP6: `E:\phpstudy_pro\Extensions\php\php7.4.3nts\php.exe`.
+- TP8: `E:\phpstudy_pro\Extensions\php\php8.0.2nts\php.exe`.
+- Run Composer through that same PHP executable with `E:\phpstudy_pro\Extensions\composer1.8.5\composer.phar`; do not rely on the PHP version in `PATH`.
+
+Normal runtime and deployment use files in `public/assets`. Both projects intentionally have no `node_modules`. Do not restore npm dependencies or run `npm ci` / `npm run build` by default. Both roots still retain `package.json`, `package-lock.json`, and `Gruntfile.js` for optional npm asset maintenance; TP8's npm build also includes the tenant bundle.
+
+- `composer install`: install locked dependencies, discover services, and publish vendor resources. Update dependencies only within the requested scope; allow required transitive updates and verify the lock-file diff. Run a full `composer update` only when explicitly requested.
+- `php think min --module=all --resource=js --optimize=uglify`: rebuild frontend/backend JS bundles when their included sources change. Use `--module=frontend` or `--module=backend` when only that bundle is affected, and `--resource=css` for CSS changes.
+- TP8: `php think tenant:min --module=tenant --resource=js --optimize=uglify`: rebuild the tenant JS bundle when affected; tenant pages share the backend CSS.
+- These compression commands use bundled optimizers and require Node.js, not `node_modules`. Production pages load `.min.js` / `.min.css`; synchronize affected production bundles after editing included source files.
 - `php think run --host 127.0.0.1 --port 8000`: start a development server.
 - `php -l app/admin/controller/auth/Admin.php`: PHP syntax check.
 - `node --check public/assets/js/backend/auth/admin.js`: JavaScript syntax check.

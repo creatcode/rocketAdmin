@@ -136,9 +136,12 @@ define(['jquery', 'bootstrap', 'moment', 'moment/locale/zh-cn', 'bootstrap-table
                     var _constructorInit = $.fn.bootstrapTable.Constructor.prototype.init;
                     $.fn.bootstrapTable.Constructor.prototype.init = function () {
                         //恢复表格身份对应的分页大小；未记忆时继承旧全局 pagesize，再回退默认值
-                        var indexUrl = (this.options && this.options.extend && this.options.extend.index_url) || '';
+                        var indexUrl = (this.options.extend && this.options.extend.index_url) || this.options.url || Config.controllername + '/' + Config.actionname;
                         if (!this.options.__explicitPageSize && indexUrl) {
-                            var stored = localStorage.getItem('pagesize:' + indexUrl);
+                            var stored = localStorage.getItem('pagesize:' + indexUrl + ':' + (this.$el.attr('id') || ''));
+                            if (stored === null) {
+                                stored = localStorage.getItem('pagesize:' + indexUrl);
+                            }
                             if (stored === null) {
                                 stored = localStorage.getItem('pagesize');
                             }
@@ -152,9 +155,9 @@ define(['jquery', 'bootstrap', 'moment', 'moment/locale/zh-cn', 'bootstrap-table
                     $.fn.bootstrapTable.Constructor.prototype.onPageListChange = function () {
                         _onPageListChange.apply(this, Array.prototype.slice.apply(arguments));
                         //按表格身份写入，避免跨页互相影响
-                        var indexUrl = (this.options && this.options.extend && this.options.extend.index_url) || '';
+                        var indexUrl = (this.options.extend && this.options.extend.index_url) || this.options.url || Config.controllername + '/' + Config.actionname;
                         if (indexUrl) {
-                            localStorage.setItem('pagesize:' + indexUrl, this.options.pageSize);
+                            localStorage.setItem('pagesize:' + indexUrl + ':' + (this.$el.attr('id') || ''), this.options.pageSize);
                         }
                         return false;
                     };

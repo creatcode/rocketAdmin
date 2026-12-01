@@ -435,6 +435,7 @@ an option depending on the runtime. The allow-list is limited to the following
 - `CURLOPT_RESOLVE`
 - `CURLOPT_SSL_CIPHER_LIST`
 - `CURLOPT_SSL_EC_CURVES`
+- `CURLOPT_SSL_OPTIONS`
 - `CURLOPT_TCP_FASTOPEN`
 - `CURLOPT_TCP_KEEPALIVE`
 - `CURLOPT_TCP_KEEPIDLE`
@@ -452,6 +453,15 @@ $client->request('GET', '/', [
     ],
 ]);
 ```
+
+`CURLOPT_SSL_OPTIONS` is deprecated only on libcurl older than 7.83.1, the first
+release that compares SSL options when deciding whether a connection or a TLS
+session can be reused (CVE-2022-27782). On libcurl 7.87.0 to 8.17.0 built with
+OpenSSL, `CURLSSLOPT_NO_PARTIALCHAIN` is not applied reliably (CVE-2025-14819),
+so rely on it only with libcurl 8.18.0 or newer. Where libcurl's TLS backend
+supports it, `CURLSSLOPT_NATIVE_CA` makes libcurl trust the operating system's
+certificate store, usually in addition to the CA file or directory configured by
+the `verify` request option.
 
 ## debug
 
@@ -1059,9 +1069,11 @@ $client->request('GET', '/', [
 ```
 
 > [!NOTE]
-> You can provide proxy URLs that contain a scheme, username, and password. For example, `"http://username:password@192.168.16.1:10"`.
+> You can provide proxy URLs that contain a scheme, username, and password. For example, `"http://username:password@192.168.16.1:10"`. The username and password are percent-decoded, so reserved characters and percent signs in them must be percent-encoded.
 
 HTTPS proxies (an `https://` proxy URL, where the connection to the proxy itself is encrypted) require libcurl 7.52.0 or newer built with HTTPS-proxy support. When libcurl lacks that support, it mishandles such a proxy: versions before 7.50.2 silently downgrade it to a plaintext HTTP proxy, and later versions fail at connect time with a cryptic error. To avoid both outcomes, the cURL handlers reject the request up front. They also reject a proxy URL with a malformed scheme, such as one with junk before the scheme, which libcurl would otherwise downgrade to a plaintext HTTP proxy.
+
+The cURL handlers also reject a proxy URL that some libcurl releases silently skip or misread: one whose username or password contains a percent-encoded control character (`%00` through `%1F`), such as the `%0A` left by a secret that ends with a newline, one without a host, one whose host is `.`, one with more than one `@`, and, on libcurl before 7.31.0, one with an empty username. Write an `@` in the credentials as `%40`, and pass credentials that really contain a control character, percent-encoded in the form `username:password`, as the raw `CURLOPT_PROXYUSERPWD` cURL option through the [`curl`](#curl) request option. These rules also apply to the deprecated raw `CURLOPT_PROXY` and `CURLOPT_PRE_PROXY` cURL options.
 
 ### Proxy environment variables
 

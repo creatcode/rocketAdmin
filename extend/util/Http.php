@@ -45,7 +45,6 @@ class Http
     public static function sendRequest($url, $params = [], $method = 'POST', $options = [])
     {
         $method = strtoupper($method);
-        $protocol = substr($url, 0, 5);
         $query_string = is_array($params) ? http_build_query($params) : $params;
 
         $ch = curl_init();
@@ -72,11 +71,6 @@ class Http
 
         // disable 100-continue
         curl_setopt($ch, CURLOPT_HTTPHEADER, array('Expect:'));
-
-        if ('https' == $protocol) {
-            $defaults[CURLOPT_SSL_VERIFYPEER] = false;
-            $defaults[CURLOPT_SSL_VERIFYHOST] = false;
-        }
 
         curl_setopt_array($ch, (array)$options + $defaults);
 
@@ -126,32 +120,47 @@ class Http
             $post_string = $params;
         }
         $parts = parse_url($url);
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $host = $parts['host'] ?? '';
+        if ($host === '' || !in_array($scheme, ['http', 'https'], true)) {
+            return false;
+        }
+        $isHttps = $scheme === 'https';
+        $port = $parts['port'] ?? ($isHttps ? 443 : 80);
+        $path = $parts['path'] ?? '/';
         //构造查询的参数
         if ($method == 'GET' && $post_string) {
             $parts['query'] = isset($parts['query']) ? $parts['query'] . '&' . $post_string : $post_string;
             $post_string = '';
         }
         $parts['query'] = isset($parts['query']) && $parts['query'] ? '?' . $parts['query'] : '';
-        //发送socket请求,获得连接句柄
-        $fp = fsockopen($parts['host'], $parts['port'] ?? 80, $errno, $errstr, 10);
+        // HTTPS 必须走 ssl:// 建立 TLS 连接，并校验域名与证书；HTTP 保持 tcp://
+        $context = stream_context_create($isHttps ? ['ssl' => [
+            'peer_name' => $host,
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+        ]] : []);
+        $remote = ($isHttps ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+        $fp = @stream_socket_client($remote, $errno, $errstr, 10, STREAM_CLIENT_CONNECT, $context);
         if (!$fp) {
             return false;
         }
         //设置超时时间
         stream_set_timeout($fp, 10);
-        $out = "{$method} {$parts['path']}{$parts['query']} HTTP/1.1\r\n";
-        $out .= "Host: {$parts['host']}\r\n";
+        $out = "{$method} {$path}{$parts['query']} HTTP/1.1\r\n";
+        $authority = $host . ($port == ($isHttps ? 443 : 80) ? '' : ':' . $port);
+        $out .= "Host: {$authority}\r\n";
         $out .= "Content-Type: application/x-www-form-urlencoded\r\n";
         $out .= "Content-Length: " . strlen($post_string) . "\r\n";
         $out .= "Connection: Close\r\n\r\n";
         if ($post_string !== '') {
             $out .= $post_string;
         }
-        fwrite($fp, $out);
+        $written = fwrite($fp, $out);
         //不用关心服务器返回结果
         //echo fread($fp, 1024);
         fclose($fp);
-        return true;
+        return $written === strlen($out);
     }
 
     /**

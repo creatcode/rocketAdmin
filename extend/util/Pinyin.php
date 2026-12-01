@@ -18,7 +18,7 @@ class Pinyin
      */
     public static function get($chinese, $onlyfirst = false, $delimiter = '', $ucfirst = false)
     {
-
+        $chinese = (string)$chinese;
         $pinyin = new \Overtrue\Pinyin\Pinyin();
         if ($onlyfirst) {
             $result = $pinyin->abbr($chinese, $delimiter);

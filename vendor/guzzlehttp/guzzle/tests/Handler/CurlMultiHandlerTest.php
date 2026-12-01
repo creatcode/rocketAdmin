@@ -245,6 +245,88 @@ class CurlMultiHandlerTest extends TestCase
         }
     }
 
+    public function testSynchronousWaitInterruptedByThrowableCancelsTheTransfer(): void
+    {
+        Server::flush();
+
+        $handler = new CurlMultiHandler();
+        $target = $handler(new Request('GET', Server::$url.'guzzle-server/read-timeout'), []);
+        $failure = new \RuntimeException('Interrupted.');
+
+        try {
+            self::driveUntilActiveTransferCount($handler, 1);
+
+            P\Utils::queue()->add(static function () use ($failure): void {
+                throw $failure;
+            });
+
+            try {
+                $target->wait();
+                self::fail('Expected the interrupting throwable.');
+            } catch (\RuntimeException $e) {
+                self::assertSame($failure, $e);
+            }
+
+            self::assertTrue(P\State::isRejected($target));
+            self::assertSame([], self::readMultiProperty($handler, 'handles'));
+        } finally {
+            Server::flush();
+        }
+    }
+
+    public function testSynchronousWaitInterruptedByThrowableNeverSendsADelayedRequest(): void
+    {
+        Server::flush();
+        Server::enqueue([new Response(200)]);
+
+        $handler = new CurlMultiHandler();
+        $target = $handler(new Request('GET', Server::$url), ['delay' => 100]);
+
+        P\Utils::queue()->add(static function (): void {
+            throw new \RuntimeException('Interrupted.');
+        });
+
+        try {
+            try {
+                $target->wait();
+                self::fail('Expected the interrupting throwable.');
+            } catch (\RuntimeException $e) {
+            }
+
+            $handler->execute();
+
+            self::assertSame([], Server::received());
+        } finally {
+            Server::flush();
+        }
+    }
+
+    public function testSynchronousWaitInterruptedByProgressCallbackLeavesHandlerUsable(): void
+    {
+        Server::flush();
+        Server::enqueue([new Response(200)]);
+
+        $handler = new CurlMultiHandler();
+        $target = $handler(new Request('GET', Server::$url.'guzzle-server/read-timeout'), [
+            'progress' => static function (): void {
+                throw new \RuntimeException('Progress failure.');
+            },
+        ]);
+
+        try {
+            try {
+                $target->wait();
+                self::fail('Expected the progress failure.');
+            } catch (\RuntimeException $e) {
+                self::assertSame('Progress failure.', $e->getMessage());
+            }
+
+            self::assertSame(200, $handler(new Request('GET', Server::$url), [])->wait()->getStatusCode());
+        } finally {
+            Server::flush();
+        }
+    }
+
     public function testDelayedSynchronousWaitIsNotBoundToSiblingSelectTimeout(): void
     {
         Server::flush();
@@ -1391,7 +1473,7 @@ class CurlMultiHandlerTest extends TestCase
         yield 'proxy auth' => ['CURLOPT_PROXYAUTH', 1];
         yield 'follow location' => ['CURLOPT_FOLLOWLOCATION', true];
         yield 'http header' => ['CURLOPT_HTTPHEADER', ['X-Foo: bar']];
-        yield 'alt svc' => ['CURLOPT_ALTSVC', 'altsvc-cache.txt'];
+        yield 'alt svc' => ['CURLOPT_ALTSVC', ''];
         yield 'alt svc ctrl' => ['CURLOPT_ALTSVC_CTRL', 8];
         yield 'proxy type' => ['CURLOPT_PROXYTYPE', 3];
     }
@@ -1863,6 +1945,40 @@ class CurlMultiHandlerTest extends TestCase
         }
 
         self::assertFalse($hasMultiHandle($handler));
+    }
+
+    /**
+     * @dataProvider transferDroppedByDestructorProvider
+     */
+    public function testWaitAfterDestructorRejectsWithAnAttributableError(array $options): void
+    {
+        $handler = new CurlMultiHandler();
+        $request = new Request('GET', Server::$url);
+        $promise = $handler($request, $options);
+
+        $handles = self::readMultiProperty($handler, 'handles');
+        self::assertCount(1, $handles);
+        $id = (int) \key($handles);
+
+        $handler->__destruct();
+
+        // Checked first because waiting on a tracked transfer may never return.
+        self::assertSame([], self::readMultiProperty($handler, 'handles'));
+        self::assertSame([], self::readMultiProperty($handler, 'delays'));
+
+        try {
+            $promise->wait();
+            self::fail('Expected waiting on the dropped transfer to reject.');
+        } catch (RequestException $e) {
+            self::assertSame(\sprintf('Waiting on cURL multi handler transfer %d cannot make progress (its entry was removed without settling).', $id), $e->getMessage());
+            self::assertSame($request, $e->getRequest());
+        }
+    }
+
+    public static function transferDroppedByDestructorProvider(): iterable
+    {
+        yield 'attached' => [[]];
+        yield 'delayed' => [['delay' => 10000]];
     }
 
     public function testCanCancel()

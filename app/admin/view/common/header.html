@@ -65,6 +65,15 @@
                     <a href="#" data-toggle="fullscreen"><i class="fa fa-arrows-alt"></i></a>
                 </li>
 
+                <!-- 调试模式提示（仅开发环境显示） -->
+                {if config('app.app_debug')}
+                <li class="hidden-xs">
+                    <button type="button" class="btn btn-danger navbar-btn" data-toggle="tooltip" data-placement="bottom" title="{:__('Debug mode exposes detailed errors. Disable APP_DEBUG before deployment.')}">
+                        <i class="fa fa-bug" aria-hidden="true"></i> {:__('Debug mode')}
+                    </button>
+                </li>
+                {/if}
+
                 <!-- 账号信息下拉框 -->
                 <li class="dropdown user user-menu">
                     <a href="#" class="dropdown-toggle" data-toggle="dropdown">

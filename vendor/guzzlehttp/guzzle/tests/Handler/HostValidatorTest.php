@@ -79,8 +79,29 @@ class HostValidatorTest extends TestCase
         yield 'backslash' => ['evil.test\\x'];
         yield 'bare colon' => ['evil.test:8080'];
         yield 'unclosed bracket' => ['[::1'];
+        yield 'unopened bracket' => ['x::1]'];
         yield 'trailing bracket' => ['[::1]x'];
         yield 'interior brackets' => ['a[b]c'];
+    }
+
+    public static function bracketedNonLiteralHostProvider(): iterable
+    {
+        yield 'port before a second closing bracket' => ['[::1]:8080]'];
+        yield 'doubled closing bracket' => ['[::1]]'];
+        yield 'two bracketed groups' => ['[::1][::2]'];
+        yield 'bracketed ipv4' => ['[127.0.0.1]'];
+        yield 'bracketed shortened numeric' => ['[127.1]'];
+        yield 'bracketed name' => ['[evil.test]'];
+        yield 'bracketed non-address' => ['[not:an:ip]'];
+        yield 'over-long ipv6 group' => ['[::00001]'];
+        yield 'zero padded ipv4 tail' => ['[::ffff:127.000.000.001]'];
+        yield 'empty brackets' => ['[]'];
+        yield 'ipvfuture without a version' => ['[v.ab]'];
+        yield 'ipvfuture with a non-hexadecimal version' => ['[vg.ab]'];
+        yield 'ipvfuture without a dot' => ['[v1ab]'];
+        yield 'ipvfuture without an address' => ['[v1.]'];
+        yield 'text before an ipvfuture literal' => ['[xv1.ab]'];
+        yield 'port after an ipvfuture literal' => ['[v1.ab]:8080]'];
     }
 
     public static function rootDotAddressHostProvider(): iterable
@@ -102,6 +123,51 @@ class HostValidatorTest extends TestCase
         // Fail closed when libcurl reads out-of-range numeric shapes as names.
         yield 'octet out of range' => ['256.0.0.1.'];
         yield 'overflowing part' => ['0x100000000.'];
+    }
+
+    public static function inconsistentForeignUriProvider(): iterable
+    {
+        yield 'host' => ['http://evil.test/', 'http', 'good.test', null];
+        yield 'host that continues' => ['http://good.test.80/', 'http', 'good.test', null];
+        yield 'host after a slash in the userinfo' => ['http://evil.test/x@good.test/', 'http', 'good.test', null];
+        yield 'host after a question mark in the userinfo' => ['http://evil.test?x@good.test/', 'http', 'good.test', null];
+        yield 'host after a hash in the userinfo' => ['http://evil.test#x@good.test/', 'http', 'good.test', null];
+        yield 'host after an at sign in the userinfo' => ['http://x@evil.test:8080@good.test/', 'http', 'good.test', null];
+        yield 'port' => ['http://good.test:8080/', 'http', 'good.test', null];
+        yield 'port that is omitted' => ['http://good.test/', 'http', 'good.test', 8080];
+        yield 'port that is not a number' => ['http://good.test:80x/', 'http', 'good.test', null];
+        yield 'scheme' => ['http://good.test/', 'https', 'good.test', null];
+        yield 'scheme case' => ['HTTPS://good.test/', 'https', 'good.test', null];
+        yield 'no authority' => ['/path', 'http', 'good.test', null];
+    }
+
+    public static function foreignUriWithControlCharactersProvider(): iterable
+    {
+        yield 'crlf' => ["http://example.com/a\r\nX-Injected: value"];
+        yield 'trailing line feed' => ["http://example.com/a\n"];
+        yield 'tab' => ["http://example.com/a\tb"];
+        yield 'nul' => ["http://example.com/a\0b"];
+        yield 'delete' => ["http://example.com/a\x7Fb"];
+    }
+
+    public static function consistentForeignUriProvider(): iterable
+    {
+        yield 'default port' => ['http://example.com/', 'http', 'example.com', null];
+        yield 'default port written in the string' => ['http://example.com:80/', 'http', 'example.com', null];
+        yield 'default port reported by the component' => ['https://example.com/', 'https', 'example.com', 443];
+        yield 'custom port' => ['http://example.com:8080/', 'http', 'example.com', 8080];
+        yield 'empty port' => ['http://example.com:/', 'http', 'example.com', null];
+        yield 'host case' => ['http://EXAMPLE.com/', 'http', 'example.COM', null];
+        yield 'userinfo' => ['http://user:pass@example.com/', 'http', 'example.com', null];
+        yield 'space in userinfo' => ['http://us er:pass@example.com/', 'http', 'example.com', null];
+        yield 'bracket in userinfo' => ['http://[svc]:pass@example.com/', 'http', 'example.com', null];
+        yield 'userinfo and ipv6' => ['http://user:pass@[::1]/', 'http', '[::1]', null];
+        yield 'delimiters after the authority' => ['http://example.com/a@b//c?d=//e@f#g@h', 'http', 'example.com', null];
+        yield 'ipv6' => ['http://[::1]:8080/', 'http', '[::1]', 8080];
+        yield 'raw space and utf-8 after the authority' => ["http://example.com/a b/caf\xC3\xA9", 'http', 'example.com', null];
+        yield 'bytes that are not utf-8' => ["http://us\xE9r@example.com/caf\xE9", 'http', 'example.com', null];
+        yield 'no scheme' => ['//example.com/', '', 'example.com', null];
+        yield 'no host' => ['/path', '', '', null];
     }
 
     public static function acceptedHostProvider(): iterable
@@ -126,6 +192,8 @@ class HostValidatorTest extends TestCase
         yield 'ipv4' => ['127.0.0.1'];
         yield 'ipv6' => ['[::1]'];
         yield 'noncanonical ipv6' => ['[0:0:0:0:0:0:0:1]'];
+        yield 'ipv4-mapped ipv6' => ['[::ffff:127.0.0.1]'];
+        yield 'ipvfuture' => ['[v1.ab]'];
         yield 'uppercase' => ['EXAMPLE.COM'];
         // Long-standing inet_aton shorthand remains accepted on 7.15.
         yield 'shortened numeric' => ['127.1'];
@@ -245,6 +313,17 @@ class HostValidatorTest extends TestCase
     }
 
     /**
+     * @dataProvider bracketedNonLiteralHostProvider
+     */
+    public function testRejectsABracketedUriHostThatIsNotAnIpLiteral(string $host): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('must not contain a URI authority delimiter');
+
+        HostValidator::assertRequestHost($this->requestWithUriHost($host));
+    }
+
+    /**
      * @dataProvider rootDotAddressHostProvider
      */
     public function testRejectsNumericLookingPartsWithARootDot(string $host): void
@@ -266,6 +345,28 @@ class HostValidatorTest extends TestCase
     }
 
     /**
+     * @dataProvider inconsistentForeignUriProvider
+     */
+    public function testRejectsAForeignUriWhoseStringFormNamesAnotherOrigin(string $string, string $scheme, string $host, ?int $port): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('must have a string form with the scheme, host and port that its components report');
+
+        HostValidator::assertRequestHost($this->requestWithForeignUri($string, $scheme, $host, $port));
+    }
+
+    /**
+     * @dataProvider foreignUriWithControlCharactersProvider
+     */
+    public function testRejectsAForeignUriWhoseStringFormHasControlCharacters(string $string): void
+    {
+        $this->expectException(RequestException::class);
+        $this->expectExceptionMessage('must have a string form free of control characters');
+
+        HostValidator::assertRequestHost($this->requestWithForeignUri($string, 'http', 'example.com', null));
+    }
+
+    /**
      * @dataProvider acceptedHostProvider
      */
     public function testAcceptsATransportSafeUriHost(string $host): void
@@ -276,6 +377,29 @@ class HostValidatorTest extends TestCase
         HostValidator::assertRequestHost($request);
 
         self::assertSame($uri->getHost(), $request->getUri()->getHost());
+    }
+
+    public function testAcceptsAnUppercaseIpLiteralFromAForeignUriImplementation(): void
+    {
+        foreach (['[2001:DB8::1]', '[V1.AB]'] as $host) {
+            $request = $this->requestWithUriHost($host);
+
+            HostValidator::assertRequestHost($request);
+
+            self::assertSame($host, $request->getUri()->getHost());
+        }
+    }
+
+    /**
+     * @dataProvider consistentForeignUriProvider
+     */
+    public function testAcceptsAForeignUriWhoseStringFormNamesTheSameOrigin(string $string, string $scheme, string $host, ?int $port): void
+    {
+        $request = $this->requestWithForeignUri($string, $scheme, $host, $port);
+
+        HostValidator::assertRequestHost($request);
+
+        self::assertSame($string, (string) $request->getUri());
     }
 
     public function testAcceptsAHostHeaderWithAPort(): void
@@ -342,10 +466,27 @@ class HostValidatorTest extends TestCase
         }
     }
 
+    private function requestWithForeignUri(string $string, string $scheme, string $host, ?int $port): RequestInterface
+    {
+        $uri = $this->createMock(UriInterface::class);
+        $uri->method('getScheme')->willReturn($scheme);
+        $uri->method('getHost')->willReturn($host);
+        $uri->method('getPort')->willReturn($port);
+        $uri->method('__toString')->willReturn($string);
+
+        $request = $this->createMock(RequestInterface::class);
+        $request->method('getUri')->willReturn($uri);
+        $request->method('getHeader')->willReturn([]);
+
+        return $request;
+    }
+
     private function requestWithUriHost(string $host): RequestInterface
     {
         $uri = $this->createMock(UriInterface::class);
+        $uri->method('getScheme')->willReturn('http');
         $uri->method('getHost')->willReturn($host);
+        $uri->method('getPort')->willReturn(1);
         $uri->method('__toString')->willReturn('http://'.$host.':1/');
 
         $request = $this->createMock(RequestInterface::class);

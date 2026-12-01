@@ -66,6 +66,7 @@ class Date
      */
     public static function span($remote, $local = null, $output = 'years,months,weeks,days,hours,minutes,seconds')
     {
+        $remote = self::normalizeTimestamp($remote);
         // Normalize output
         $output = trim(strtolower((string)$output));
         if (!$output) {
@@ -124,6 +125,7 @@ class Date
      */
     public static function human($remote, $local = null)
     {
+        $remote = self::normalizeTimestamp($remote);
         $time_diff = (is_null($local) ? time() : $local) - $remote;
         $tense = $time_diff < 0 ? 'after' : 'ago';
         $time_diff = abs($time_diff);
@@ -226,5 +228,13 @@ class Date
         } else {
             return date('t', mktime(0, 0, 0, $month, 1, $year));
         }
+    }
+
+    /**
+     * 归一化时间戳入参
+     */
+    protected static function normalizeTimestamp($timestamp)
+    {
+        return is_numeric($timestamp) ? $timestamp + 0 : (int)strtotime((string)$timestamp);
     }
 }

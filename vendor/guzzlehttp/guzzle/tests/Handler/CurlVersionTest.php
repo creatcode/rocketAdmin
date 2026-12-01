@@ -216,6 +216,23 @@ class CurlVersionTest extends TestCase
         }
     }
 
+    public function testSupportsProxyEmptyUsernameUsesMinimumVersion(): void
+    {
+        $previous = self::setCurlVersionInfo(['version' => '7.30.0', 'features' => 0]);
+
+        try {
+            self::assertFalse(CurlVersion::supportsProxyEmptyUsername());
+
+            self::setCurlVersionInfo(['version' => '7.31.0', 'features' => 0]);
+            self::assertTrue(CurlVersion::supportsProxyEmptyUsername());
+
+            self::setCurlVersionInfo(false);
+            self::assertFalse(CurlVersion::supportsProxyEmptyUsername());
+        } finally {
+            self::setCurlVersionInfo($previous);
+        }
+    }
+
     public function testSupportsTransportSharingUsesSharingFloors(): void
     {
         if (!\defined('CURL_VERSION_SSL')) {
@@ -255,6 +272,23 @@ class CurlVersionTest extends TestCase
 
             self::setCurlVersionInfo(false);
             self::assertTrue(CurlVersion::supportsShareConnectionCaches());
+        } finally {
+            self::setCurlVersionInfo($previous);
+        }
+    }
+
+    public function testSupportsSslOptionsReuseMatchingUsesMinimumVersion(): void
+    {
+        $previous = self::setCurlVersionInfo(['version' => '7.83.0', 'features' => 0]);
+
+        try {
+            self::assertFalse(CurlVersion::supportsSslOptionsReuseMatching());
+
+            self::setCurlVersionInfo(['version' => '7.83.1', 'features' => 0]);
+            self::assertTrue(CurlVersion::supportsSslOptionsReuseMatching());
+
+            self::setCurlVersionInfo(false);
+            self::assertFalse(CurlVersion::supportsSslOptionsReuseMatching());
         } finally {
             self::setCurlVersionInfo($previous);
         }

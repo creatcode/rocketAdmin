@@ -1,6 +1,8 @@
 <?php
 
 return [
+    'Debug mode' => '调试模式',
+    'Debug mode exposes detailed errors. Disable APP_DEBUG before deployment.' => '调试模式会显示详细错误信息，正式部署前请关闭 APP_DEBUG。',
     'Title'                                                      => '标题',
     'Search menu'                                                => '搜索菜单',
     'Layout Options'                                             => '布局设定',
