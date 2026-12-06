@@ -2,6 +2,7 @@
 
 namespace app\common\service;
 
+use app\common\library\Password;
 use Exception;
 use PDO;
 use think\facade\Config;
@@ -29,7 +30,18 @@ class InstallService
 
     public function isInstalled(): bool
     {
-        return is_file($this->lockFile);
+        if (is_file($this->lockFile)) {
+            return true;
+        }
+        if (!env('database.database')) {
+            return false;
+        }
+        // 已通过 SQL 部署的站点也必须阻止安装入口重新初始化。
+        try {
+            return in_array(Db::name('admin')->getTable(), Db::connect()->getTables(), true);
+        } catch (\Throwable $e) {
+            return false;
+        }
     }
 
     public function getInstallInfo(): array
@@ -38,6 +50,9 @@ class InstallService
             return [];
         }
 
+        if (!is_file($this->lockFile)) {
+            return ['installed' => true, 'lockFile' => $this->lockFile];
+        }
         $content = file_get_contents($this->lockFile);
         $data = json_decode((string)$content, true);
 
@@ -106,14 +121,22 @@ class InstallService
 
         $this->checkEnv();
         $this->validateInstallData($data);
-
         $envText = $this->prepareEnvFile($data);
-        $connection = $this->importDatabase($data);
-        $this->writeEnvFile($envText);
-        $this->refreshTokenKey();
-        $this->initializeAccounts($connection, $data);
-        $this->syncSiteConfig($connection, $data['siteName']);
-        $this->writeLock($data);
+        $sql = file_get_contents($this->getSqlFile());
+        if ($sql === false || !preg_match('/^CREATE TABLE \x60([^\x60]*?)admin\x60/mi', $sql, $matches)) {
+            throw new Exception('安装 SQL 缺少管理员表结构');
+        }
+        $sql = str_replace("\x60" . $matches[1], "\x60" . $data['mysqlPrefix'], $sql);
+        $connection = $this->connectDatabase($data);
+        (new InstallDatabase())->import($connection->getPdo(), $data['mysqlDatabase'], $sql, function () use ($connection, $data, $envText) {
+            $connection->transaction(function () use ($connection, $data) {
+                $this->initializeAccounts($connection, $data);
+                $this->syncSiteConfig($connection, $data['siteName']);
+            });
+            $this->refreshTokenKey();
+            $this->writeEnvFile($envText);
+            $this->writeLock($data);
+        });
         $this->removeWebInstaller();
 
         return [
@@ -159,23 +182,10 @@ class InstallService
         }
     }
 
-    protected function importDatabase(array $data)
+    protected function connectDatabase(array $data)
     {
         $default = Config::get('database.default');
         $config = Config::get('database.connections.' . $default);
-        $sqlFile = $this->getSqlFile();
-        if (!is_file($sqlFile)) {
-            throw new Exception(__('Please go to the official website to download the full package or resource package and try to install'));
-        }
-
-        $sql = file_get_contents($sqlFile);
-        if ($sql === false) {
-            throw new Exception(__('Please go to the official website to download the full package or resource package and try to install'));
-        }
-        if (!preg_match('/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]*?)admin`/i', $sql, $matches)) {
-            throw new Exception('安装 SQL 缺少管理员表结构');
-        }
-        $sql = str_replace('`' . $matches[1], '`' . $data['mysqlPrefix'], $sql);
         $database = $this->quoteIdentifier($data['mysqlDatabase']);
 
         try {
@@ -207,41 +217,13 @@ class InstallService
         Config::set($databaseConfig, 'database');
 
         try {
-            $connection = Db::connect('install');
+            $connection = Db::connect('install', true);
             $connection->execute('SELECT 1');
-            $this->importSql($connection->getPdo(), $data['mysqlDatabase'], $sql);
         } catch (\PDOException $e) {
             throw new Exception($e->getMessage());
         }
 
         return $connection;
-    }
-
-    /**
-     * 同一数据库的安装串行执行，安装只创建尚不存在的目标表。
-     */
-    public function importSql(PDO $pdo, string $database, string $sql): void
-    {
-        $lockName = 'rocket-install:' . substr(hash('sha256', strtolower($database)), 0, 48);
-        $lock = $pdo->prepare('SELECT GET_LOCK(?, 0)');
-        $lock->execute([$lockName]);
-        if ((int)$lock->fetchColumn() !== 1) {
-            throw new Exception('该数据库正在安装，请稍后重试');
-        }
-        try {
-            preg_match_all('/CREATE TABLE\s+(?:IF NOT EXISTS\s+)?`([^`]+)`/i', $sql, $matches);
-            $query = $pdo->prepare('SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ?');
-            $query->execute([$database]);
-            if (array_intersect(array_map('strtolower', $matches[1]), array_map('strtolower', $query->fetchAll(PDO::FETCH_COLUMN)))) {
-                throw new Exception('目标数据库已包含待安装的数据表，请使用空库或不同的表前缀');
-            }
-            // 导出文件中的 DROP 用于还原快照，安装需要保留已有表。
-            $sql = preg_replace('/^\h*DROP TABLE IF EXISTS \x60[^\x60\r\n]+\x60;\h*(?:\r?\n|\z)/mi', '', $sql);
-            $pdo->exec($sql);
-        } finally {
-            $release = $pdo->prepare('SELECT RELEASE_LOCK(?)');
-            $release->execute([$lockName]);
-        }
     }
 
     protected function prepareEnvFile(array $data): string
@@ -267,9 +249,7 @@ class InstallService
 
     protected function writeEnvFile(string $envText): void
     {
-        if (file_put_contents(root_path() . '.env', $envText) === false) {
-            throw new Exception(__('The current permissions are insufficient to write the file %s', '.env'));
-        }
+        (new InstallDatabase())->writeFile(root_path() . '.env', $envText);
     }
 
     protected function refreshTokenKey(): void
@@ -278,31 +258,27 @@ class InstallService
         $tokenConfig = include $tokenConfigFile;
         $tokenConfig['key'] = Random::alnum(32);
 
-        if (file_put_contents($tokenConfigFile, '<?php' . "\n\nreturn " . var_export_short($tokenConfig) . ";\n") === false) {
-            throw new Exception(__('The current permissions are insufficient to write the file %s', 'config/token.php'));
-        }
+        (new InstallDatabase())->writeFile($tokenConfigFile, '<?php' . "\n\nreturn " . var_export_short($tokenConfig) . ";\n");
     }
 
     protected function initializeAccounts($connection, array $data): void
     {
         $avatar = '/assets/img/avatar.png';
 
-        $adminSalt = substr(md5(uniqid((string)mt_rand(), true)), 0, 6);
-        $adminPassword = md5(md5($data['adminPassword']) . $adminSalt);
-        $connection->name('admin')->where('username', 'admin')->update([
+        $adminPassword = Password::hash($data['adminPassword']);
+        $connection->name('admin')->where('id', 1)->update([
             'username' => $data['adminUsername'],
             'email'    => $data['adminEmail'],
             'avatar'   => $avatar,
             'password' => $adminPassword,
-            'salt'     => $adminSalt,
+            'salt'     => '',
         ]);
 
-        $userSalt = substr(md5(uniqid((string)mt_rand(), true)), 0, 6);
-        $userPassword = md5(md5(Random::alnum(8)) . $userSalt);
+        $userPassword = Password::hash(Random::alnum(8));
         $connection->name('user')->where('username', 'admin')->update([
             'avatar'   => $avatar,
             'password' => $userPassword,
-            'salt'     => $userSalt,
+            'salt'     => '',
         ]);
     }
 
@@ -325,9 +301,7 @@ class InstallService
         }
 
         $siteConfig['name'] = $siteName;
-        if (file_put_contents($siteConfigFile, '<?php' . "\n\nreturn " . var_export_short($siteConfig) . ";\n") === false) {
-            throw new Exception(__('The current permissions are insufficient to write the file %s', 'config/site.php'));
-        }
+        (new InstallDatabase())->writeFile($siteConfigFile, '<?php' . "\n\nreturn " . var_export_short($siteConfig) . ";\n");
     }
 
     protected function writeLock(array $data): void
@@ -340,11 +314,9 @@ class InstallService
             'admin_user'  => $data['adminUsername'],
             'lockFile'    => $this->lockFile,
             'installedAt' => date('Y-m-d H:i:s'),
-        ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+        ], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
 
-        if (file_put_contents($this->lockFile, $payload) === false) {
-            throw new Exception(__('The current permissions are insufficient to write the file %s', self::LOCK_FILE));
-        }
+        (new InstallDatabase())->writeFile($this->lockFile, $payload);
     }
 
     /**

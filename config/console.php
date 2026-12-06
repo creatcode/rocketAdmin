@@ -13,6 +13,7 @@ return [
         'app\admin\command\AddonCreate',
         'app\admin\command\Api',
         'app\admin\command\UserSchema',
+        'app\admin\command\PlatformSchema',
         'app\admin\command\Install',
     ],
 ];

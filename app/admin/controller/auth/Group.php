@@ -160,19 +160,23 @@ class Group extends Backend
             $rules = in_array('*', $currentrules) ? $rules : array_intersect($currentrules, $rules);
             $params['rules'] = implode(',', $rules);
             if ($params) {
-                Db::startTrans();
                 try {
-                    $row->save($params);
-                    $children_auth_groups = $this->model->whereIn('id', implode(',', (Tree::instance()->getChildrenIds($row->id))))->select();
-                    $childparams = [];
-                    foreach ($children_auth_groups as $key => $children_auth_group) {
-                        $childparams[$key]['id'] = $children_auth_group->id;
-                        $childparams[$key]['rules'] = implode(',', array_intersect(explode(',', $children_auth_group->rules), $rules));
-                    }
-                    $this->model->saveAll($childparams);
-                    Db::commit();
-                } catch (Exception $e) {
-                    Db::rollback();
+                    Db::transaction(function () use ($row, $params, $rules) {
+                        if (!$row->save($params)) {
+                            throw new Exception(__('Operation failed'));
+                        }
+                        $childIds = Tree::instance()->getChildrenIds($row->id);
+                        if ($childIds && !in_array('*', $rules, true)) {
+                            foreach ($this->model->whereIn('id', $childIds)->select() as $child) {
+                                $childRules = explode(',', $child->rules);
+                                $filtered = in_array('*', $childRules, true) ? $rules : array_intersect($childRules, $rules);
+                                if (!$child->save(['rules' => implode(',', $filtered)])) {
+                                    throw new Exception(__('Operation failed'));
+                                }
+                            }
+                        }
+                    });
+                } catch (\Throwable $e) {
                     $this->error($e->getMessage());
                 }
                 $this->success();

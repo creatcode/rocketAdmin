@@ -7,7 +7,7 @@ use app\admin\model\AdminLog;
 use app\common\controller\Backend;
 use think\facade\Session;
 use think\facade\Validate;
-use util\Random;
+use app\common\library\Password;
 
 /**
  * 个人配置
@@ -66,8 +66,8 @@ class Profile extends Backend
                 if (!Validate::is($params['password'], "/^[\S]{6,30}$/")) {
                     $this->error(__("Please input correct password"));
                 }
-                $params['salt'] = Random::alnum();
-                $params['password'] = md5(md5($params['password']) . $params['salt']);
+                $params['salt'] = '';
+                $params['password'] = Password::hash($params['password']);
             }
             $exist = Admin::where('email', $params['email'])->where('id', '<>', $this->auth->id)->find();
             if ($exist) {

@@ -12,7 +12,7 @@ class Admin extends Validate
     protected $rule = [
         'username' => 'require|regex:\w{3,12}|unique:admin',
         'nickname' => 'require',
-        'password' => 'require|regex:\S{32}',
+        'password' => 'require|regex:/^\S{6,30}$/',
         'email'    => 'require|email|unique:admin,email',
         'mobile'   => 'regex:1[3-9]\d{9}|unique:admin,mobile',
     ];

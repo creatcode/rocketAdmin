@@ -26,15 +26,17 @@ class UserSchema extends Command
         return 0;
     }
 
-    public function upgrade(): void
+    public function upgrade(?PDO $pdo = null, ?string $table = null): void
     {
-        $table = Db::name('user')->getTable();
+        $table ??= Db::name('user')->getTable();
         if (!preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
             throw new RuntimeException('会员表名称无效');
         }
-        $connection = Db::connect();
-        $connection->query('SELECT 1');
-        $pdo = $connection->getPdo();
+        if ($pdo === null) {
+            $connection = Db::connect();
+            $connection->query('SELECT 1');
+            $pdo = $connection->getPdo();
+        }
         $pdo->exec("LOCK TABLES `{$table}` WRITE");
         try {
             foreach (['username', 'email', 'mobile'] as $field) {

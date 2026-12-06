@@ -6,7 +6,7 @@ use app\common\library\Token;
 use app\common\model\MoneyLog;
 use app\common\model\ScoreLog;
 use app\common\model\User as UserModel;
-use util\Random;
+use app\common\library\Password;
 
 /**
  * 后台会员模型
@@ -27,9 +27,8 @@ class User extends UserModel
      */
     public static function onBeforeInsert($row)
     {
-        $salt = Random::alnum();
-        $row->password = \app\common\library\Auth::instance()->getEncryptPassword($row->password, $salt);
-        $row->salt = $salt;
+        $row->password = Password::hash($row->password);
+        $row->salt = '';
     }
 
     public static function onBeforeUpdate($row)
@@ -40,9 +39,8 @@ class User extends UserModel
         //如果有修改密码
         if (isset($changed['password'])) {
             if ($changed['password']) {
-                $salt = Random::alnum();
-                $row->password = \app\common\library\Auth::instance()->getEncryptPassword($changed['password'], $salt);
-                $row->salt = $salt;
+                $row->password = Password::hash($changed['password']);
+                $row->salt = '';
                 Token::clear($row->id);
             } else {
                 unset($row->password);

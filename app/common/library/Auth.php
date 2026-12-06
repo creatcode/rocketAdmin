@@ -166,7 +166,7 @@ class Auth
         ];
         $params = array_merge($data, [
             'nickname'  => preg_match("/^1[3-9]{1}\d{9}$/", $username) ? substr_replace($username, '****', 3, 4) : $username,
-            'salt'      => Random::alnum(),
+            'salt'      => '',
             'jointime'  => $time,
             'joinip'    => $ip,
             'logintime' => $time,
@@ -174,32 +174,11 @@ class Auth
             'prevtime'  => $time,
             'status'    => 'normal'
         ]);
-        $params['password'] = $this->getEncryptPassword($password, $params['salt']);
-        $params = array_merge($params, $extend);
-
-        //账号注册时需要开启事务,避免出现垃圾数据
-
-        Db::startTrans();
-        try {
-            $user = User::create($params);
-
-            $this->_user = User::find($user->id);
-
-            //设置Token
-            $this->_token = $this->issueToken($user->id);
-
-            //设置登录状态
-            $this->_logined = true;
-
-            //注册成功的事件
-            Event::trigger("user_register_successed", $this->_user);
-            Db::commit();
-        } catch (Exception $e) {
-            $this->setError($e->getMessage());
-            Db::rollback();
-            return false;
-        }
-        return true;
+        return $this->issueLogin(function () use ($params, $password, $extend) {
+            $params['password'] = Password::hash($password);
+            $user = User::create(array_merge($params, $extend));
+            return User::find($user->id);
+        }, 'user_register_successed');
     }
 
     /**
@@ -212,7 +191,7 @@ class Auth
     public function login($account, $password)
     {
         $field = Validate::is($account, 'email') ? 'email' : (Validate::regex($account, '/^1\d{10}$/') ? 'mobile' : 'username');
-        $userId = Db::transaction(function () use ($field, $account, $password) {
+        return $this->issueLogin(function () use ($field, $account, $password) {
             $user = User::where([$field => $account])->lock(true)->find();
             if (!$user) {
                 $this->setError('Account is incorrect');
@@ -228,14 +207,19 @@ class Auth
                 $this->setError('Please try again after 1 day');
                 return false;
             }
-            if ($user->password != $this->getEncryptPassword($password, $user->salt)) {
-                $user->save(['loginfailure' => ($expired ? 0 : $user->loginfailure) + 1, 'loginfailuretime' => $time]);
+            if (!Password::verify($password, $user->password, $user->salt)) {
+                if (!$user->save(['loginfailure' => ($expired ? 0 : $user->loginfailure) + 1, 'loginfailuretime' => $time])) {
+                    throw new \RuntimeException('会员登录失败次数保存失败');
+                }
                 $this->setError('Password is incorrect');
                 return false;
             }
-            return $user->id;
-        });
-        return $userId ? $this->direct($userId) : false;
+            if (Password::needsRehash($user->password)) {
+                $user->password = Password::hash($password);
+                $user->salt = '';
+            }
+            return $this->recordLogin($user);
+        }, 'user_login_successed');
     }
 
     /**
@@ -271,29 +255,34 @@ class Auth
             $this->setError('You are not logged in');
             return false;
         }
-        // 判断旧密码是否正确
-        if ($ignoreoldpassword || $this->_user->password == $this->getEncryptPassword($oldpassword, $this->_user->salt)) {
-            Db::startTrans();
-            try {
-                $salt = Random::alnum();
-                $newpassword = $this->getEncryptPassword($newpassword, $salt);
-                $this->_user->save(['loginfailure' => 0, 'password' => $newpassword, 'salt' => $salt]);
-
-                Token::clear($this->_user->id);
+        try {
+            return Db::transaction(function () use ($newpassword, $oldpassword, $ignoreoldpassword) {
+                $user = User::where('id', $this->_user->id)->lock(true)->find();
+                if (!$user || $user->status !== 'normal') {
+                    $this->setError('Account is locked');
+                    return false;
+                }
+                if (!$ignoreoldpassword && !Password::verify($oldpassword, $user->password, $user->salt)) {
+                    $this->setError('Password is incorrect');
+                    return false;
+                }
+                if (!$user->save(['loginfailure' => 0, 'password' => Password::hash($newpassword), 'salt' => ''])) {
+                    throw new \RuntimeException('会员密码保存失败');
+                }
+                if (!Token::clear($user->id)) {
+                    throw new \RuntimeException('会员令牌清理失败');
+                }
                 $this->_logined = false;
                 $this->_token = '';
-                //修改密码成功的事件
-                Event::trigger("user_changepwd_successed", $this->_user);
-                Db::commit();
-            } catch (Exception $e) {
-                Db::rollback();
-                $this->setError($e->getMessage());
-                return false;
-            }
-            return true;
-        } else {
-            $this->setError('Password is incorrect');
-            return false;
+                $this->_user = $user;
+                Event::trigger('user_changepwd_successed', $user);
+                return true;
+            });
+        } catch (\Throwable $e) {
+            $this->_logined = false;
+            $this->_token = '';
+            $this->_user = null;
+            return $this->transactionError($e);
         }
     }
 
@@ -304,51 +293,69 @@ class Auth
      */
     public function direct($user_id)
     {
-        $user = User::find($user_id);
-        if ($user) {
-            if ($user->status != 'normal') {
-                $this->setError('Account is locked');
-                return false;
-            }
+        return $this->issueLogin(function () use ($user_id) {
+            $user = User::where('id', $user_id)->where('status', 'normal')->lock(true)->find();
+            return $user ? $this->recordLogin($user) : false;
+        }, 'user_login_successed');
+    }
 
-            Db::startTrans();
-            try {
-                $ip = request()->ip();
-                $time = time();
-
-                //判断连续登录和最大连续登录
-                if ($user->logintime < Date::unixtime('day')) {
-                    $user->successions = $user->logintime < Date::unixtime('day', -1) ? 1 : $user->successions + 1;
-                    $user->maxsuccessions = max($user->successions, $user->maxsuccessions);
-                }
-
-                $user->prevtime = $user->logintime;
-                //记录本次登录的IP和时间
-                $user->loginip = $ip;
-                $user->logintime = $time;
-                //重置登录失败次数
-                $user->loginfailure = 0;
-
-                $user->save();
-
-                $this->_user = $user;
-
-                $this->_token = $this->issueToken($user->id);
-
-                $this->_logined = true;
-
-                //登录成功的事件
-                Event::trigger("user_login_successed", $this->_user);
-                Db::commit();
-            } catch (Exception $e) {
-                Db::rollback();
-                $this->setError($e->getMessage());
-                return false;
-            }
-            return true;
-        } else {
-            return false;
+    private function recordLogin(User $user): User
+    {
+        if ($user->logintime < Date::unixtime('day')) {
+            $user->successions = $user->logintime < Date::unixtime('day', -1) ? 1 : $user->successions + 1;
+            $user->maxsuccessions = max($user->successions, $user->maxsuccessions);
         }
+        $user->prevtime = $user->logintime;
+        $user->loginip = request()->ip();
+        $user->logintime = time();
+        $user->loginfailure = 0;
+
+        if (!$user->save()) {
+            throw new \RuntimeException('会员登录状态保存失败');
+        }
+        return $user;
+    }
+
+    private function issueLogin(callable $loadUser, string $event): bool
+    {
+        $previous = [$this->_user, $this->_token, $this->_logined];
+        $issued = '';
+        try {
+            return Db::transaction(function () use ($loadUser, $event, &$issued) {
+                $user = $loadUser();
+                if (!$user) {
+                    return false;
+                }
+                $issued = $this->issueToken($user->id);
+                $this->_user = $user;
+                $this->_token = $issued;
+                $this->_logined = true;
+                Event::trigger($event, $user);
+                return true;
+            });
+        } catch (\Throwable $e) {
+            [$this->_user, $this->_token, $this->_logined] = $previous;
+            // Redis 或独立数据库连接中的令牌不会随会员事务一起回滚。
+            if ($issued !== '') {
+                try {
+                    Token::delete($issued);
+                } catch (\Throwable $cleanupError) {
+                    \think\facade\Log::error('会员事务失败后无法撤销新令牌');
+                }
+            }
+            return $this->transactionError($e);
+        }
+    }
+
+    private function transactionError(\Throwable $e): bool
+    {
+        if ($e instanceof Exception && !$e instanceof \PDOException && !$e instanceof \think\db\exception\DbException) {
+            $this->setError($e->getMessage());
+        } else {
+            \think\facade\Log::error('会员事务失败：' . get_class($e));
+            $this->setError('Operation failed');
+        }
+        return false;
     }
 
     /**
@@ -467,29 +474,25 @@ class Auth
      */
     public function delete($user_id)
     {
-        $user = User::find($user_id);
-        if (!$user) {
-            return false;
-        }
-        Db::startTrans();
         try {
-            // 删除会员
-            User::destroy($user_id);
-            // 删除会员指定的所有Token
-            Token::clear($user_id);
-
-            Event::trigger("user_delete_successed", $user);
-            Db::commit();
-        } catch (Exception $e) {
-            Db::rollback();
-            $this->setError($e->getMessage());
-            return false;
+            return Db::transaction(function () use ($user_id) {
+                $user = User::where('id', $user_id)->lock(true)->find();
+                if (!$user) {
+                    return false;
+                }
+                if (!$user->delete() || !Token::clear($user_id)) {
+                    throw new \RuntimeException('会员删除失败');
+                }
+                Event::trigger('user_delete_successed', $user);
+                return true;
+            });
+        } catch (\Throwable $e) {
+            return $this->transactionError($e);
         }
-        return true;
     }
 
     /**
-     * 获取密码加密后的字符串
+     * 生成旧版密码摘要，保留插件兼容接口
      * @param string $password 密码
      * @param string $salt     密码盐
      * @return string

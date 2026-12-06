@@ -6,6 +6,7 @@ use app\admin\model\Admin;
 use app\admin\model\AuthGroup;
 use app\admin\model\AuthGroupAccess;
 use app\admin\model\AuthRule;
+use app\common\library\Password;
 use kernel\services\AuthService;
 use think\facade\Config;
 use think\facade\Db;
@@ -52,17 +53,22 @@ class AdminAuth extends AuthService
                 $this->setError('Please try again after 1 day');
                 return false;
             }
-            if ($admin->password != $this->getEncryptPassword($password, $admin->salt)) {
+            if (!Password::verify($password, $admin->password, $admin->salt)) {
                 $admin->loginfailure = (time() - $admin->updatetime >= 86400 ? 0 : $admin->loginfailure) + 1;
                 $admin->save();
                 $this->setError('Password is incorrect');
                 return false;
             }
+            if (Password::needsRehash($admin->password) && !$admin->save(['password' => Password::hash($password), 'salt' => ''])) {
+                throw new \RuntimeException('密码摘要更新失败');
+            }
             $admin->loginfailure = 0;
             $admin->logintime = time();
             $admin->loginip = request()->ip();
             $admin->token = Random::uuid();
-            $admin->save();
+            if (!$admin->save()) {
+                throw new \RuntimeException('管理员登录状态保存失败');
+            }
             return $admin;
         });
         if (!$admin) {
@@ -197,7 +203,7 @@ class AdminAuth extends AuthService
      */
     public function getEncryptSafecode($params)
     {
-        return md5(md5($params['username']) . md5(substr($params['password'], 0, 6)) . config('token.key'));
+        return md5(md5($params['username']) . md5(Password::sessionFingerprint($params['password'])) . config('token.key'));
     }
 
     public function check($name, $uid = '', $relation = 'or', $mode = 'url')

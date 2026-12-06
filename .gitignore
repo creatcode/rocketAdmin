@@ -12,6 +12,7 @@ public/assets/addons/
 /.buildpath
 /.project
 node_modules/
+/app/admin/command/Install/install.lock
 # /.workbuddy-ai
 # /.workbuddy
 # /.codebuddy

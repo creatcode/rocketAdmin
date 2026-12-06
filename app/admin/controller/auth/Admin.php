@@ -8,7 +8,7 @@ use app\admin\model\AuthGroupAccess;
 use app\common\controller\Backend;
 use think\facade\Db;
 use think\facade\Validate;
-use util\Random;
+use app\common\library\Password;
 use util\Tree;
 
 /**
@@ -145,10 +145,10 @@ class Admin extends Backend
                     if (!Validate::is($params['password'], '\S{6,30}')) {
                         $this->error(__("Please input correct password"));
                     }
-                    $params['salt'] = Random::alnum();
-                    $params['password'] = md5(md5($params['password']) . $params['salt']);
                     $params['avatar'] = '/assets/img/avatar.png'; //设置新管理员默认头像。
                     validate(\app\admin\validate\Admin::class)->scene('add')->failException(true)->check($params);
+                    $params['salt'] = '';
+                    $params['password'] = Password::hash($params['password']);
                     $result = $this->model->save($params);
                     if ($result === false) {
                         $this->error(__('Operation failed'));
@@ -201,8 +201,6 @@ class Admin extends Backend
                         if (!Validate::is($params['password'], '\S{6,30}')) {
                             $this->error(__("Please input correct password"));
                         }
-                        $params['salt'] = Random::alnum();
-                        $params['password'] = md5(md5($params['password']) . $params['salt']);
                     } else {
                         unset($params['password'], $params['salt']);
                     }
@@ -212,11 +210,14 @@ class Admin extends Backend
                         'username' => 'require|regex:\w{3,12}|unique:admin,username,' . $row->id,
                         'email'    => 'require|email|unique:admin,email,' . $row->id,
                         'mobile'   => 'regex:1[3-9]\d{9}|unique:admin,mobile,' . $row->id,
-                        'password' => 'regex:\S{32}',
                     ]);
                     $rs = $adminValidate->check($params);
                     if (!$rs) {
                         $this->error($adminValidate->getError());
+                    }
+                    if (isset($params['password'])) {
+                        $params['salt'] = '';
+                        $params['password'] = Password::hash($params['password']);
                     }
                     $result = $row->save($params);
                     if ($result === false) {
