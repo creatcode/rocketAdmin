@@ -38,7 +38,6 @@ class Ajax extends Backend
      */
     public function lang()
     {
-        $this->request->get(['callback' => 'define']);
         $header = ['Content-Type' => 'application/javascript'];
         if (!env('app_debug')) {
             $offset = 30 * 60 * 60 * 24; // 缓存一个月
@@ -50,8 +49,15 @@ class Ajax extends Backend
         $controllername = $this->request->get('controllername');
         $lang = $this->request->get('lang');
 
-        if (!$lang || (!empty(config('lang.allow_lang_list')) && !in_array($lang, config('lang.allow_lang_list'))) || !$controllername || !preg_match("/^[a-z0-9_\.]+$/i", $controllername)) {
-            return jsonp(['errmsg' => '参数错误'], 200, [], ['json_encode_param' => JSON_FORCE_OBJECT | JSON_UNESCAPED_UNICODE]);
+        if (
+            !is_string($lang)
+            || !is_string($controllername)
+            || !$lang
+            || (!empty(config('lang.allow_lang_list')) && !in_array($lang, config('lang.allow_lang_list')))
+            || !$controllername
+            || !preg_match("/^[a-z0-9_\.]+$/i", $controllername)
+        ) {
+            return $this->jsonpDefine(['errmsg' => '参数错误']);
         }
 
         $className = $this->app->parseClass('controller', $controllername);
@@ -61,7 +67,7 @@ class Ajax extends Backend
             $this->loadlang($controllername);
         }
 
-        return jsonp(Lang::get(), 200, $header, ['json_encode_param' => JSON_FORCE_OBJECT | JSON_UNESCAPED_UNICODE]);
+        return $this->jsonpDefine(Lang::get(), $header);
     }
 
     /**

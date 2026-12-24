@@ -1,0 +1,253 @@
+<style>
+    /* 仪表盘设计令牌：颜色、阴影、圆角统一在此维护 */
+    :root {
+        --page-bg: linear-gradient(180deg, #f7fbff 0%, #f3f7fd 52%, #eef4fb 100%);
+        --card-bg: rgba(255, 255, 255, .86);
+        --card-border: rgba(126, 156, 203, .18);
+        --title: #1d3557;
+        --text: #5d6f86;
+        --muted: #8ea0b8;
+        --shadow: 0 18px 45px rgba(114, 145, 186, .12);
+        --blue: #5b8def;
+        --cyan: #5cc9c9;
+        --violet: #7b88f8;
+        --orange: #f2a65a;
+        --rose: #ef8ca4;
+        --gold: #d9b45b;
+    }
+
+    .dashboard-shell {
+        position: relative;
+        overflow: hidden;
+        padding: 24px;
+        background: var(--page-bg);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
+    }
+
+    /* 背景光斑：为纯色底增加层次，不参与交互 */
+    .dashboard-shell:before,
+    .dashboard-shell:after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(8px);
+        pointer-events: none;
+    }
+
+    .dashboard-shell:before {
+        width: 340px;
+        height: 340px;
+        top: -120px;
+        right: -90px;
+        background: radial-gradient(circle, rgba(91, 141, 239, .18) 0%, rgba(91, 141, 239, 0) 72%);
+    }
+
+    .dashboard-shell:after {
+        width: 280px;
+        height: 280px;
+        bottom: -100px;
+        left: -80px;
+        background: radial-gradient(circle, rgba(92, 201, 201, .16) 0%, rgba(92, 201, 201, 0) 72%);
+    }
+
+    .hero-panel {
+        position: relative;
+        z-index: 2;
+        margin-bottom: 20px;
+        padding: 28px 30px;
+        border: 1px solid var(--card-border);
+        border-radius: 24px;
+        background: linear-gradient(135deg, rgba(255, 255, 255, .95), rgba(245, 249, 255, .92));
+        box-shadow: var(--shadow);
+    }
+
+    .hero-kicker {
+        display: inline-block;
+        margin-bottom: 12px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: rgba(91, 141, 239, .10);
+        color: var(--blue);
+        font-size: 12px;
+        letter-spacing: 1px;
+    }
+
+    .hero-title {
+        margin: 0;
+        color: var(--title);
+        font-size: 28px;
+        font-weight: 700;
+        line-height: 1.4;
+    }
+
+    .hero-desc {
+        margin-top: 10px;
+        color: var(--text);
+        font-size: 14px;
+        line-height: 1.9;
+    }
+
+    .dashboard-section {
+        position: relative;
+        z-index: 2;
+        margin-bottom: 18px;
+    }
+
+    .metric-card,
+    .dashboard-card {
+        height: 100%;
+        border: 1px solid var(--card-border);
+        border-radius: 22px;
+        background: var(--card-bg);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(10px);
+    }
+
+    .metric-card {
+        padding: 22px 22px 18px;
+        transition: all .2s ease;
+    }
+
+    .metric-card:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 24px 48px rgba(114, 145, 186, .16);
+    }
+
+    .metric-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 18px;
+    }
+
+    .metric-title {
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 600;
+    }
+
+    .metric-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        line-height: 42px;
+        text-align: center;
+        font-size: 18px;
+        color: #fff;
+    }
+
+    .theme-cyan {
+        background: linear-gradient(135deg, #5fc4d4, #8de1e1);
+    }
+
+    .theme-violet {
+        background: linear-gradient(135deg, #7b88f8, #a5adff);
+    }
+
+    .theme-gold {
+        background: linear-gradient(135deg, #cfaf62, #e6ce93);
+    }
+
+    .metric-value {
+        margin: 0 0 8px;
+        color: var(--title);
+        font-size: 30px;
+        font-weight: 700;
+        line-height: 1.2;
+    }
+
+    .metric-desc {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.8;
+    }
+
+    .dashboard-card {
+        padding: 22px;
+    }
+
+    .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 18px;
+    }
+
+    .card-title {
+        margin: 0;
+        color: var(--title);
+        font-size: 18px;
+        font-weight: 700;
+    }
+
+    .card-subtitle {
+        color: var(--muted);
+        font-size: 12px;
+    }
+
+    @media (max-width: 767px) {
+        .dashboard-shell {
+            padding: 16px;
+            border-radius: 18px;
+        }
+
+        .hero-panel {
+            padding: 20px;
+            border-radius: 18px;
+        }
+
+        .hero-title {
+            font-size: 22px;
+        }
+    }
+</style>
+
+<div class="panel panel-default panel-intro" style="margin: -16px;">
+    <div class="panel-body" style="padding: 0;">
+        <div class="dashboard-shell">
+            <section class="hero-panel" aria-labelledby="tenant-summary-title">
+                <h1 id="tenant-summary-title" class="hero-title">{$tenantShop.name|htmlentities|raw}</h1>
+                <div class="hero-desc">
+                    <p>租户编号：{$tenantShop.tenant_no|htmlentities|raw}</p>
+                    <p>当前套餐：{$tenantPackageName|htmlentities|raw} · {$tenantPackageState|htmlentities|raw}</p>
+                    <p>套餐到期：{$tenantPackageExpire|htmlentities|raw}</p>
+                    <p>服务状态：{if $tenantShop.service_status == 'normal'}正常{else/}已停用：{$tenantShop.service_reason|htmlentities}{/if}</p>
+                    {if !empty($isMainAdmin)}<p><a class="btn btn-info btn-dialog" href="{:url('dashboard/permissions')}">查看有效权限</a></p>{/if}
+                    <p>租户可用权限：{$tenantAvailableRuleCount|htmlentities|raw} 项；当前账号权限：{$tenantCurrentRuleCount|htmlentities|raw} 项</p>
+                    {if $tenantPackageState != '有效'}
+                    <p role="status">如需开通或续期，请联系平台管理员；增值授权按各自有效期生效。</p>
+                    {/if}
+                </div>
+            </section>
+            <div class="row dashboard-section">
+                <div class="col-xs-12 col-sm-4" style="margin-bottom:16px;">
+                    <div class="metric-card">
+                        <div class="metric-head"><div class="metric-title">本租户管理员</div><div class="metric-icon theme-violet"><i class="fa fa-user-secret"></i></div></div>
+                        <div class="metric-value">{$totaladmin|htmlentities}</div>
+                        <div class="metric-desc">
+                            套餐上限：{if $tenantUsage.max_admins === null}未配置{elseif $tenantUsage.max_admins == 0/}不限{else/}{$tenantUsage.max_admins|htmlentities} 个（含主账号）{/if}
+                            {if $tenantUsage.max_admins > 0 && $tenantUsage.admins > $tenantUsage.max_admins}<p class="text-danger" role="status">已超额，现有账号保留，暂停新增。</p>{/if}
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xs-12 col-sm-4" style="margin-bottom:16px;">
+                    <div class="metric-card">
+                        <div class="metric-head"><div class="metric-title">本租户附件</div><div class="metric-icon theme-gold"><i class="fa fa-files-o"></i></div></div>
+                        <div class="metric-value">{$attachmentnums|htmlentities}</div>
+                        <div class="metric-desc">当前店铺上传的文件</div>
+                    </div>
+                </div>
+                <div class="col-xs-12 col-sm-4" style="margin-bottom:16px;">
+                    <div class="metric-card">
+                        <div class="metric-head"><div class="metric-title">附件占用空间</div><div class="metric-icon theme-cyan"><i class="fa fa-hdd-o"></i></div></div>
+                        <div class="metric-value">{$attachmentsize|format_bytes=###,'',0}</div>
+                        <div class="metric-desc">
+                            套餐上限：{if $tenantUsage.max_storage_bytes === null}未配置{elseif $tenantUsage.max_storage_bytes == 0/}不限{else/}{$tenantUsage.max_storage_bytes|format_bytes=###,'',0}{/if}
+                            {if $tenantUsage.max_storage_bytes > 0 && $tenantUsage.storage_bytes > $tenantUsage.max_storage_bytes}<p class="text-danger" role="status">已超额，现有附件保留，暂停新增上传。</p>{/if}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

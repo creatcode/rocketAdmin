@@ -226,4 +226,22 @@ abstract class BaseController
 
         throw new HttpResponseException($response);
     }
+
+    /**
+     * 输出固定 define 回调的 JavaScript 响应
+     * @param mixed $data 响应数据
+     * @param array $header 响应头
+     * @return Response
+     */
+    protected function jsonpDefine($data, array $header = []): Response
+    {
+        $json = json_encode($data, JSON_FORCE_OBJECT | JSON_UNESCAPED_UNICODE);
+        if (false === $json) {
+            throw new \InvalidArgumentException(json_last_error_msg());
+        }
+
+        $header['Content-Type'] = 'application/javascript';
+
+        return Response::create('define(' . $json . ');')->header($header);
+    }
 }

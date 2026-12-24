@@ -50957,4 +50957,456 @@ CREATE TABLE `im_version`  (
 -- ----------------------------
 INSERT INTO `im_version` VALUES (1, '1.1.1,2', '1.2.1', '20M', '更新内容', 'https://www.example.com', 1, 1520425318, 0, 0, 'normal');
 
+-- ----------------------------
+-- Table structure for im_tenant
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant`;
+CREATE TABLE `im_tenant`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `shop_id` int(10) NOT NULL DEFAULT 0 COMMENT '商家ID',
+  `is_main` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否主账号',
+  `username` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '用户名',
+  `nickname` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '昵称',
+  `password` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '密码',
+  `salt` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '密码盐',
+  `avatar` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '头像',
+  `email` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '电子邮箱',
+  `mobile` varchar(11) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '手机号码',
+  `loginfailure` tinyint(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT '失败次数',
+  `logintime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '登录时间',
+  `loginip` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '登录IP',
+  `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '更新时间',
+  `token` varchar(59) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT 'Session标识',
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'normal' COMMENT '状态',
+  `label` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '租户类型（废弃）',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `username`(`username`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户管理员表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_attachment
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_attachment`;
+CREATE TABLE `im_tenant_attachment`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `shop_id` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '商家ID',
+  `category` varchar(50) NOT NULL DEFAULT '' COMMENT '附件分类',
+  `admin_id` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '租户管理员ID',
+  `user_id` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '会员ID',
+  `url` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '物理路径',
+  `imagewidth` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '宽度',
+  `imageheight` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '高度',
+  `imagetype` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '图片类型',
+  `imageframes` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '图片帧数',
+  `filename` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '文件名称',
+  `filesize` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '文件大小',
+  `mimetype` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT 'mime类型',
+  `extparam` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '透传数据',
+  `createtime` int(10) NULL DEFAULT NULL COMMENT '创建日期',
+  `updatetime` int(10) NULL DEFAULT NULL COMMENT '更新时间',
+  `uploadtime` int(10) NULL DEFAULT NULL COMMENT '上传时间',
+  `storage` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'local' COMMENT '存储位置',
+  `sha1` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '文件 sha1编码',
+  INDEX `shop_id`(`shop_id`) USING BTREE,
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户附件表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_auth_group
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_auth_group`;
+CREATE TABLE `im_tenant_auth_group`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `shop_id` int(10) NOT NULL COMMENT '商家ID',
+  `pid` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '父组别',
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '组名',
+  `rules` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '规则ID',
+  `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '更新时间',
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'normal' COMMENT '状态',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户分组表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_auth_group_access
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_auth_group_access`;
+CREATE TABLE `im_tenant_auth_group_access`  (
+  `uid` int(10) UNSIGNED NOT NULL COMMENT '会员ID',
+  `group_id` int(10) UNSIGNED NOT NULL COMMENT '级别ID',
+  UNIQUE INDEX `uid_group_id`(`uid`, `group_id`) USING BTREE,
+  INDEX `uid`(`uid`) USING BTREE,
+  INDEX `group_id`(`group_id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户权限分组表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_auth_rule
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_auth_rule`;
+CREATE TABLE `im_tenant_auth_rule`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `type` enum('menu','file') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'file' COMMENT 'menu为菜单,file为权限节点',
+  `pid` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '父ID',
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '规则名称',
+  `title` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '规则名称',
+  `icon` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '图标',
+  `condition` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '条件',
+  `remark` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '备注',
+  `ismenu` tinyint(1) UNSIGNED NOT NULL DEFAULT 0 COMMENT '是否为菜单',
+  `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '更新时间',
+  `weigh` int(10) NOT NULL DEFAULT 0 COMMENT '权重',
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '状态',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `name`(`name`) USING BTREE,
+  INDEX `pid`(`pid`) USING BTREE,
+  INDEX `weigh`(`weigh`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户菜单节点表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Records of im_tenant_auth_rule
+-- ----------------------------
+INSERT INTO `im_tenant_auth_rule` VALUES (1, 'file', 0, 'dashboard', 'Dashboard', 'fa fa-dashboard', '', 'Dashboard tips', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (2, 'file', 1, 'dashboard/index', 'View', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (7, 'file', 0, 'general', '常规管理', 'fa fa-cogs', '', '', 1, 1758773058, 1761630610, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (8, 'file', 7, 'general/config', 'Config', 'fa fa-circle-o', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (9, 'file', 8, 'general/config/index', 'View', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (10, 'file', 8, 'general/config/edit', 'Edit', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (11, 'file', 7, 'general/attachment', 'Attachment', 'fa fa-circle-o', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (12, 'file', 11, 'general/attachment/index', 'View', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (13, 'file', 11, 'general/attachment/select', 'Select attachment', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (14, 'file', 11, 'general/attachment/add', 'Add', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (15, 'file', 11, 'general/attachment/edit', 'Edit', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (16, 'file', 11, 'general/attachment/del', 'Delete', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (17, 'file', 11, 'general/attachment/multi', 'Multi', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (18, 'file', 7, 'general/profile', 'Profile', 'fa fa-circle-o', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (19, 'file', 18, 'general/profile/index', '查看', 'fa fa-circle-o', '', '', 0, 1758773058, 1773299775, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (20, 'file', 18, 'general/profile/update', '更新账户信息', 'fa fa-circle-o', '', '', 0, 1758773058, 1773299775, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (21, 'file', 18, 'general/profile/shop_update', '更新商家信息', 'fa fa-circle-o', '', '', 0, 1758773058, 1773299775, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (26, 'file', 7, 'general/log', '操作日志', 'fa fa-circle-o', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (27, 'file', 26, 'general/log/index', 'View', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (28, 'file', 0, 'auth', 'Auth', 'fa fa-group', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (29, 'file', 28, 'auth/manystore', '管理员管理', 'fa fa-circle-o', '', '', 1, 1758773058, 1761630645, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (30, 'file', 29, 'auth/manystore/index', 'View', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (31, 'file', 29, 'auth/manystore/add', 'Add', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (32, 'file', 29, 'auth/manystore/edit', 'Edit', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (33, 'file', 29, 'auth/manystore/del', 'Delete', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (34, 'file', 28, 'auth/manystorelog', 'Admin log', 'fa fa-circle-o', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (35, 'file', 34, 'auth/manystorelog/index', 'View', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (36, 'file', 34, 'auth/manystorelog/detail', 'Detail', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (37, 'file', 34, 'auth/manystorelog/del', 'Delete', 'fa fa-circle-o', '', '', 0, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (38, 'file', 28, 'auth/group', 'Group', 'fa fa-circle-o', '', '', 1, 1758773058, 1758773058, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (39, 'file', 38, 'auth/group/index', '查看', 'fa fa-circle-o', '', '', 0, 1758773058, 1774592928, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (40, 'file', 38, 'auth/group/add', '添加', 'fa fa-circle-o', '', '', 0, 1758773058, 1774592928, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (41, 'file', 38, 'auth/group/edit', '编辑', 'fa fa-circle-o', '', '', 0, 1758773058, 1774592928, 0, 'normal');
+INSERT INTO `im_tenant_auth_rule` VALUES (42, 'file', 38, 'auth/group/del', '删除', 'fa fa-circle-o', '', '', 0, 1758773058, 1774592928, 0, 'normal');
+
+-- ----------------------------
+-- Table structure for im_tenant_command
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_command`;
+CREATE TABLE `im_tenant_command`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '类型',
+  `params` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '参数',
+  `command` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '命令',
+  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '返回结果',
+  `executetime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '执行时间',
+  `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '更新时间',
+  `status` enum('successed','failured') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'failured' COMMENT '状态',
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户在线命令表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_category
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_category`;
+CREATE TABLE `im_tenant_category`  (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '类别名称',
+  `code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '类别编码',
+  `default_package_id` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '默认套餐ID',
+  `remark` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '备注',
+  `weigh` int(10) NULL DEFAULT 0 COMMENT '权重',
+  `createtime` int(11) NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(11) NULL DEFAULT 0 COMMENT '更新时间',
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT 'normal' COMMENT '状态',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `code`(`code`) USING BTREE,
+  INDEX `default_package_id`(`default_package_id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户类别表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_config
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_config`;
+CREATE TABLE `im_tenant_config`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '变量名',
+  `group` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '分组',
+  `title` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '变量标题',
+  `tip` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '变量描述',
+  `type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '类型:string,text,int,bool,array,datetime,date,file',
+  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '变量字典数据',
+  `rule` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '验证规则',
+  `extend` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '扩展属性',
+  `setting` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '配置',
+  `default` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '默认值',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `name`(`name`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户系统配置表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_config_group
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_config_group`;
+CREATE TABLE `im_tenant_config_group`  (
+  `id` int(10) NOT NULL AUTO_INCREMENT,
+  `identifier` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '字符唯一标识',
+  `name` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '名称',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `unique`(`identifier`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户系统配置分组' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Records of im_tenant_config_group
+-- ----------------------------
+INSERT INTO `im_tenant_config_group` VALUES (1, 'custom', '常规配置');
+INSERT INTO `im_tenant_config_group` VALUES (2, 'basic', '基本配置');
+
+-- ----------------------------
+-- Records of im_tenant_config
+-- ----------------------------
+INSERT INTO `im_tenant_config` (`name`, `group`, `title`, `tip`, `type`, `content`, `rule`, `extend`, `setting`, `default`) VALUES
+('name', 'basic', '租户名称', '', 'string', '{}', 'required;length(~100)', '', '{}', ''),
+('logo', 'basic', '租户标志', '', 'image', '{}', '', '', '{}', ''),
+('contact_name', 'basic', '联系人', '', 'string', '{}', 'length(~50)', '', '{}', ''),
+('contact_mobile', 'basic', '联系电话', '', 'string', '{}', 'length(~30)', '', '{}', '');
+
+-- ----------------------------
+-- Table structure for im_tenant_log
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_log`;
+CREATE TABLE `im_tenant_log`  (
+  `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `shop_id` int(10) NOT NULL DEFAULT 0 COMMENT '商家ID',
+  `admin_id` int(10) NOT NULL DEFAULT 0 COMMENT '管理员ID',
+  `username` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '管理员名字',
+  `url` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '操作页面',
+  `title` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '日志标题',
+  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '内容',
+  `ip` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT 'IP',
+  `useragent` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT 'User-Agent',
+  `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '操作时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `name`(`username`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户管理员日志表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_package
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_package`;
+CREATE TABLE `im_tenant_package`  (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '套餐名称',
+  `code` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '套餐编码',
+  `price` decimal(10, 2) NULL DEFAULT 0.00 COMMENT '价格',
+  `billing_cycle` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'month' COMMENT '计费周期:day=日,month=月,year=年,permanent=永久',
+  `duration_days` int(10) UNSIGNED NOT NULL DEFAULT 30 COMMENT '实际有效天数，0为永久',
+  `max_admins` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '最大管理员数，0为不限制',
+  `max_users` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '最大会员数，0为不限制',
+  `max_storage_mb` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '存储空间MB，0为不限制',
+  `max_addons` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '可用插件数，0为不限制',
+  `description` text CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '套餐说明',
+  `weigh` int(10) NOT NULL DEFAULT 0 COMMENT '权重',
+  `createtime` int(11) NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(11) NULL DEFAULT 0 COMMENT '更新时间',
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT 'normal' COMMENT '状态',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `code`(`code`) USING BTREE,
+  INDEX `weigh`(`weigh`) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户套餐表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_package_rule
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_package_rule`;
+CREATE TABLE `im_tenant_package_rule`  (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `package_id` int(10) NULL DEFAULT 0 COMMENT '套餐ID',
+  `rule_id` int(10) NULL DEFAULT 0 COMMENT '菜单规则ID',
+  `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `package_id`(`package_id`, `rule_id`) USING BTREE,
+  INDEX `rule_id`(`rule_id`) USING BTREE
+) ENGINE = InnoDB AUTO_INCREMENT = 42 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户套餐菜单规则表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_rule_grant
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_rule_grant`;
+CREATE TABLE `im_tenant_rule_grant`  (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `shop_id` int(10) NULL DEFAULT 0 COMMENT '租户ID',
+  `rule_id` int(10) NULL DEFAULT 0 COMMENT '菜单规则ID',
+  `starttime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '生效时间，0为立即生效',
+  `expiretime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '过期时间，0为永久',
+  `source` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'manual' COMMENT '授权来源:manual=手动,order=订单,import=导入',
+  `remark` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '备注',
+  `createtime` int(11) NULL DEFAULT 0 COMMENT '创建时间',
+  `updatetime` int(11) NULL DEFAULT 0 COMMENT '更新时间',
+  `status` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT 'normal' COMMENT '状态',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `shop_rule_unique`(`shop_id`, `rule_id`) USING BTREE,
+  INDEX `shop_id`(`shop_id`, `rule_id`) USING BTREE,
+  INDEX `expiretime`(`expiretime`) USING BTREE,
+  INDEX `starttime`(`starttime`) USING BTREE,
+  INDEX `source`(`source`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户增值授权表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_shop
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_shop`;
+CREATE TABLE `im_tenant_shop`  (
+  `id` int(10) NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `tenant_no` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '租户编号',
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '店铺名称',
+  `type` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '租户类型',
+  `logo` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '品牌LOGO',
+  `contact_name` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '联系人',
+  `contact_mobile` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '联系电话',
+  `image` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '封面图',
+  `images` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '店铺环境照片',
+  `address_city` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '城市选择',
+  `province` int(11) NULL DEFAULT NULL COMMENT '省编号',
+  `city` int(11) NULL DEFAULT NULL COMMENT '市编号',
+  `district` int(11) NULL DEFAULT NULL COMMENT '县区编号',
+  `address` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL COMMENT '店铺地址',
+  `address_detail` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '店铺详细地址',
+  `longitude` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '经度',
+  `latitude` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '纬度',
+  `yyzzdm` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '营业执照',
+  `yyzz_images` varchar(1000) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '营业执照照片',
+  `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '店铺详情',
+  `status` tinyint(2) NOT NULL DEFAULT 1 COMMENT '审核状态:1=待审核,2=审核通过,3=审核失败',
+  `reason` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '审核不通过原因',
+  `create_time` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',
+  `update_time` int(11) UNSIGNED NOT NULL DEFAULT 0 COMMENT '修改时间',
+  `cate_id` int(11) NULL DEFAULT NULL COMMENT '租户所属分类',
+  `good_audit` tinyint(1) NULL DEFAULT NULL COMMENT '供应链产品审核方式',
+  `good_category_auth` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT '产品分类授权',
+  `extra_rules` longtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '额外菜单规则',
+  `exam_time` int(11) NULL DEFAULT NULL COMMENT '审核时间',
+  `exam_id` int(11) NULL DEFAULT NULL COMMENT '审核人',
+  `package_id` int(10) NULL DEFAULT 0 COMMENT '租户套餐ID',
+  `package_starttime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '套餐开始时间',
+  `package_expiretime` int(11) NULL DEFAULT 0 COMMENT '套餐到期时间，0为长期有效',
+  `domain` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '绑定域名',
+  `service_status` varchar(20) NOT NULL DEFAULT 'normal' COMMENT '服务状态:normal=正常,suspended=停用',
+  `service_reason` varchar(255) NOT NULL DEFAULT '' COMMENT '停用原因',
+  `service_version` int unsigned NOT NULL DEFAULT 0 COMMENT '停用时递增，使恢复后旧会话保持失效',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `tenant_no_unique`(`tenant_no`) USING BTREE,
+  INDEX `cate_id`(`cate_id`) USING BTREE,
+  INDEX `package_id`(`package_id`) USING BTREE,
+  INDEX `package_expiretime`(`package_expiretime`) USING BTREE,
+  INDEX `domain`(`domain`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户信息表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_value
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_value`;
+CREATE TABLE `im_tenant_value`  (
+  `id` int(11) UNSIGNED NOT NULL AUTO_INCREMENT,
+  `shop_id` int(10) NOT NULL COMMENT '商家ID',
+  `admin_id` int(10) NOT NULL COMMENT '管理员ID',
+  `config_id` int(10) NOT NULL COMMENT '配置id',
+  `value` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '变量值',
+  UNIQUE INDEX `shop_config`(`shop_id`, `config_id`) USING BTREE,
+  PRIMARY KEY (`id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '租户系统配置数据表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for im_tenant_service_log
+-- ----------------------------
+DROP TABLE IF EXISTS `im_tenant_service_log`;
+CREATE TABLE `im_tenant_service_log` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `shop_id` int unsigned NOT NULL,
+  `action` varchar(20) NOT NULL,
+  `admin_id` int unsigned NOT NULL,
+  `admin_name` varchar(100) NOT NULL DEFAULT '',
+  `remark` varchar(255) NOT NULL DEFAULT '',
+  `before_state` mediumtext NOT NULL,
+  `after_state` mediumtext NOT NULL,
+  `createtime` int unsigned NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `shop_id_id` (`shop_id`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='租户服务变更记录';
+
+-- ----------------------------
+-- Records of im_auth_rule (tenant management)
+-- ----------------------------
+INSERT INTO `im_auth_rule` VALUES (800, 'file', 0, 'tenant', '租户管理', 'fa fa-building', '', '', 'Tenant manage', 1, 'addtabs', '', 'tenant', 'tenant', 1775575579, 1775575579, 80, 'normal');
+INSERT INTO `im_auth_rule` VALUES (801, 'file', 800, 'tenant.shop', '租户列表', 'fa fa-circle-o', '', '', 'Tenant shop manage', 1, 'addtabs', '', 'tenantshop', 'tenantshop', 1775575579, 1775575579, 79, 'normal');
+INSERT INTO `im_auth_rule` VALUES (802, 'file', 800, 'tenant.rule', '租户菜单', 'fa fa-circle-o', '', '', 'Tenant rule manage', 1, 'addtabs', '', 'tenantrule', 'tenantrule', 1775575579, 1775575579, 76, 'normal');
+INSERT INTO `im_auth_rule` VALUES (803, 'file', 800, 'tenant.category', '租户类别', 'fa fa-circle-o', '', '', 'Tenant category manage', 1, 'addtabs', '', 'tenantcategory', 'tenantcategory', 1775575579, 1775575579, 75, 'normal');
+INSERT INTO `im_auth_rule` VALUES (804, 'file', 800, 'tenant.package', '租户套餐', 'fa fa-circle-o', '', '', 'Tenant package manage', 1, 'addtabs', '', 'tenantpackage', 'tenantpackage', 1775575579, 1775575579, 74, 'normal');
+INSERT INTO `im_auth_rule` VALUES (805, 'file', 800, 'tenant.grant', '增值授权', 'fa fa-circle-o', '', '', 'Tenant extra grant manage', 1, 'addtabs', '', 'tenantgrant', 'tenantgrant', 1775575579, 1775575579, 73, 'normal');
+INSERT INTO `im_auth_rule` VALUES (806, 'file', 801, 'tenant.shop/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 50, 'normal');
+INSERT INTO `im_auth_rule` VALUES (807, 'file', 801, 'tenant.shop/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 49, 'normal');
+INSERT INTO `im_auth_rule` VALUES (808, 'file', 801, 'tenant.shop/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 48, 'normal');
+INSERT INTO `im_auth_rule` VALUES (809, 'file', 801, 'tenant.shop/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 47, 'normal');
+INSERT INTO `im_auth_rule` VALUES (810, 'file', 801, 'tenant.shop/directlogin', '进入租户后台', 'fa fa-circle-o', '', '', '', 0, NULL, '', 'jrzht', 'jinruzuhuhoutai', 1778289882, 1778290114, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (811, 'file', 801, 'tenant.shop/detail', '租户详情', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (812, 'file', 801, 'tenant.shop/renew', '租户续期', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (813, 'file', 801, 'tenant.shop/package', '变更租户套餐', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (814, 'file', 801, 'tenant.shop/suspend', '停用租户服务', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (815, 'file', 801, 'tenant.shop/resume', '恢复租户服务', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (816, 'file', 802, 'tenant.rule/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 37, 'normal');
+INSERT INTO `im_auth_rule` VALUES (817, 'file', 802, 'tenant.rule/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 36, 'normal');
+INSERT INTO `im_auth_rule` VALUES (818, 'file', 802, 'tenant.rule/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 35, 'normal');
+INSERT INTO `im_auth_rule` VALUES (819, 'file', 802, 'tenant.rule/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 34, 'normal');
+INSERT INTO `im_auth_rule` VALUES (820, 'file', 802, 'tenant.rule/multi', 'Multi', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 33, 'normal');
+INSERT INTO `im_auth_rule` VALUES (821, 'file', 803, 'tenant.category/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 32, 'normal');
+INSERT INTO `im_auth_rule` VALUES (822, 'file', 803, 'tenant.category/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 31, 'normal');
+INSERT INTO `im_auth_rule` VALUES (823, 'file', 803, 'tenant.category/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 30, 'normal');
+INSERT INTO `im_auth_rule` VALUES (824, 'file', 803, 'tenant.category/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 29, 'normal');
+INSERT INTO `im_auth_rule` VALUES (825, 'file', 803, 'tenant.category/multi', 'Multi', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 28, 'normal');
+INSERT INTO `im_auth_rule` VALUES (826, 'file', 804, 'tenant.package/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 27, 'normal');
+INSERT INTO `im_auth_rule` VALUES (827, 'file', 804, 'tenant.package/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 26, 'normal');
+INSERT INTO `im_auth_rule` VALUES (828, 'file', 804, 'tenant.package/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 25, 'normal');
+INSERT INTO `im_auth_rule` VALUES (829, 'file', 804, 'tenant.package/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 24, 'normal');
+INSERT INTO `im_auth_rule` VALUES (830, 'file', 804, 'tenant.package/multi', 'Multi', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 23, 'normal');
+INSERT INTO `im_auth_rule` VALUES (831, 'file', 804, 'tenant.package/roletree', '权限树', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 22, 'normal');
+INSERT INTO `im_auth_rule` VALUES (832, 'file', 805, 'tenant.grant/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 21, 'normal');
+INSERT INTO `im_auth_rule` VALUES (833, 'file', 805, 'tenant.grant/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 20, 'normal');
+INSERT INTO `im_auth_rule` VALUES (834, 'file', 805, 'tenant.grant/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 19, 'normal');
+INSERT INTO `im_auth_rule` VALUES (835, 'file', 805, 'tenant.grant/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 18, 'normal');
+INSERT INTO `im_auth_rule` VALUES (836, 'file', 805, 'tenant.grant/multi', 'Multi', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 17, 'normal');
+INSERT INTO `im_auth_rule` VALUES (837, 'file', 800, 'tenant.command', '租户在线命令', 'fa fa-terminal', '', '', 'Tenant online command', 1, 'addtabs', '', 'tenantcommand', 'tenantcommand', 1775575579, 1775575579, 72, 'normal');
+INSERT INTO `im_auth_rule` VALUES (838, 'file', 837, 'tenant.command/index', '查看历史', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (839, 'file', 837, 'tenant.command/add', '在线命令', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (840, 'file', 837, 'tenant.command/detail', '查看详情', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (841, 'file', 837, 'tenant.command/get_field_list', '获取字段列表', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (842, 'file', 837, 'tenant.command/get_controller_list', '获取控制器列表', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (843, 'file', 837, 'tenant.command/preview', '预览命令', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (844, 'file', 837, 'tenant.command/execute', '执行命令', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (845, 'file', 837, 'tenant.command/reexecute', '历史重跑', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+INSERT INTO `im_auth_rule` VALUES (846, 'file', 800, 'tenant.config_group', '租户配置分组', 'fa fa-circle-o', '', '', 'Tenant config group manage', 1, 'addtabs', '', 'tenantconfiggroup', 'tenantconfiggroup', 1775575579, 1775575579, 71, 'normal');
+INSERT INTO `im_auth_rule` VALUES (847, 'file', 846, 'tenant.config_group/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 4, 'normal');
+INSERT INTO `im_auth_rule` VALUES (848, 'file', 846, 'tenant.config_group/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 3, 'normal');
+INSERT INTO `im_auth_rule` VALUES (849, 'file', 846, 'tenant.config_group/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 2, 'normal');
+INSERT INTO `im_auth_rule` VALUES (850, 'file', 846, 'tenant.config_group/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 1, 'normal');
+INSERT INTO `im_auth_rule` VALUES (851, 'file', 800, 'tenant.config', '租户配置', 'fa fa-circle-o', '', '', 'Tenant config manage', 1, 'addtabs', '', 'tenantconfig', 'tenantconfig', 1775575579, 1775575579, 70, 'normal');
+INSERT INTO `im_auth_rule` VALUES (852, 'file', 851, 'tenant.config/index', 'View', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 4, 'normal');
+INSERT INTO `im_auth_rule` VALUES (853, 'file', 851, 'tenant.config/add', 'Add', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 3, 'normal');
+INSERT INTO `im_auth_rule` VALUES (854, 'file', 851, 'tenant.config/edit', 'Edit', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 2, 'normal');
+INSERT INTO `im_auth_rule` VALUES (855, 'file', 851, 'tenant.config/del', 'Delete', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 1, 'normal');
+INSERT INTO `im_auth_rule` VALUES (856, 'file', 801, 'tenant.shop/exam', '租户审核', 'fa fa-circle-o', '', '', '', 0, NULL, '', '', '', 1775575579, 1775575579, 0, 'normal');
+
 SET FOREIGN_KEY_CHECKS = 1;

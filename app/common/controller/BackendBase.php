@@ -132,9 +132,9 @@ abstract class BackendBase extends BaseController
         }
         unset($item);
         $sort = implode(',', $sortArr);
-        $adminIds = $this->getDataLimitAdminIds();
-        if (is_array($adminIds)) {
-            $where[] = [$aliasName . $this->dataLimitField, 'in', $adminIds];
+        foreach ($this->getDataLimitWhere() as $item) {
+            $field = stripos($item[0], ".") === false ? $aliasName . $item[0] : $item[0];
+            $where[] = [$field, $item[1], $item[2]];
         }
         if ($search) {
             $searcharr = is_array($searchfields) ? $searchfields : explode(',', $searchfields);
@@ -268,7 +268,7 @@ abstract class BackendBase extends BaseController
      * 获取数据限制的管理员ID
      * @return mixed
      */
-    protected function getDataLimitAdminIds()
+    protected function getDataLimitAdminIds($field = null)
     {
         if (!$this->dataLimit) {
             return null;
@@ -281,6 +281,36 @@ abstract class BackendBase extends BaseController
             $adminIds = $this->dataLimit == 'auth' ? $this->auth->getChildrenAdminIds(true) : [$this->auth->id];
         }
         return $adminIds;
+    }
+
+    /** 获取数据限制字段名。 */
+    protected function getDataLimitFieldName()
+    {
+        return (string)$this->dataLimitField;
+    }
+
+    /** 获取模型查询需要附加的数据限制条件。 */
+    protected function getDataLimitWhere()
+    {
+        $where = [];
+        if (!$this->dataLimit) {
+            return $where;
+        }
+        $field = $this->getDataLimitFieldName();
+        $adminIds = $this->getDataLimitAdminIds($field);
+        if ($field && is_array($adminIds)) {
+            $where[] = [$field, 'in', $adminIds];
+        }
+        return $where;
+    }
+
+    /** 新增数据时补齐默认的数据限制归属字段。 */
+    protected function fillDataLimitFields(array $params)
+    {
+        if ($this->dataLimit && $this->dataLimitFieldAutoFill) {
+            $params[$this->dataLimitField] = $this->auth->id;
+        }
+        return $params;
     }
 
     /**
@@ -307,11 +337,7 @@ abstract class BackendBase extends BaseController
         ];
 
         //数据范围条件由服务端授权体系计算，不来自客户端参数
-        $limitConditions = [];
-        $adminIds = $this->getDataLimitAdminIds();
-        if (is_array($adminIds)) {
-            $limitConditions[] = [$this->dataLimitField, 'in', $adminIds];
-        }
+        $limitConditions = $this->getDataLimitWhere();
 
         $selectPage = new SelectPage($this->model, $this->selectpageFields);
         $selectPage->setLimitConditions($limitConditions);
@@ -338,5 +364,60 @@ abstract class BackendBase extends BaseController
         if (false === $check) {
             $this->error(__('Token verification error'), '', ['__token__' =>  $token]);
         }
+    }
+
+    /**
+     * 校验并刷新指定名称的CSRF令牌，避免列表页与弹窗表单互相覆盖会话令牌。
+     *
+     * @param string $name 令牌字段名
+     * @return void
+     */
+    protected function tokenNamed(string $name = '__token__')
+    {
+        $check = $this->request->checkToken($name, $this->request->param());
+        $token = $this->request->buildToken($name);
+        header('__token__:' . $token);
+        if (false === $check) {
+            $this->error(__('Token verification error'), '', ['__token__' => $token]);
+        }
+    }
+
+    /**
+     * 优先校验列表独立令牌，兼容标准 __token__ 提交。
+     *
+     * @param string $name 独立令牌字段名
+     * @return void
+     */
+    protected function tokenAny(string $name)
+    {
+        $value = $this->request->param($name);
+        if (is_scalar($value) && $value !== '') {
+            $this->tokenNamed($name);
+            return;
+        }
+        $this->token();
+    }
+
+    /**
+     * 加载语言文件
+     * @param string $name
+     */
+    protected function loadlang($name)
+    {
+        $name = parse_name($name);
+        $name = preg_match("/^([a-zA-Z0-9_\.\/]+)\$/i", $name) ? $name : 'index';
+        $lang = $this->app->lang->getLangSet();
+        $lang = preg_match("/^([a-zA-Z\-_]{2,10})\$/i", $lang) ? $lang : 'zh-cn';
+        $this->app->lang->load(app_path()  . '/lang/' . $lang . '/' . str_replace('.', '/', $name) . '.php');
+    }
+
+    /**
+     * 渲染配置信息
+     * @param mixed $name  键名或数组
+     * @param mixed $value 值
+     */
+    protected function assignconfig($name, $value = '')
+    {
+        $this->view->config = array_merge($this->view->config ? $this->view->config : [], is_array($name) ? $name : [$name => $value]);
     }
 }

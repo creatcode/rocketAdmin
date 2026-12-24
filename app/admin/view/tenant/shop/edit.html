@@ -1,0 +1,127 @@
+<form id="edit-form" class="form-horizontal form-ajax" role="form" data-toggle="validator" method="POST" action="">
+    {:token_field()}
+    <div class="panel panel-default">
+        <div class="panel-heading">主账号信息</div>
+        <div class="panel-body">
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">用户名:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <input class="form-control" type="text" value="{$account.username|htmlentities}" readonly>
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">昵称:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <input class="form-control" name="account[nickname]" type="text" value="{$account.nickname|htmlentities}" data-rule="required">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">邮箱:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <input class="form-control" name="account[email]" type="email" value="{$account.email|htmlentities}" data-rule="required;email">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">重置密码:</label>
+                <div class="col-xs-12 col-sm-8">
+                    <input class="form-control" name="account[password]" type="password" autocomplete="new-password" placeholder="留空则不修改，填写6至30位非空白字符">
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="control-label col-xs-12 col-sm-2">账号状态:</label>
+                <div class="col-xs-12 col-sm-8">
+                    {:build_radios('account[status]', ['normal'=>'正常', 'hidden'=>'禁用'], $account['status'] ?: 'normal')}
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">租户编号:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input class="form-control" name="row[tenant_no]" type="text" value="{$row.tenant_no|htmlentities}" maxlength="50" data-rule="required">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Name')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-name" class="form-control" name="row[name]" type="text" value="{$row.name|htmlentities}" data-rule="required">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">租户类别:</label>
+        <div class="col-xs-12 col-sm-8">
+            {:build_select('row[cate_id]', $categorydata, $row['cate_id'], ['class'=>'form-control selectpicker'])}
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">租户套餐:</label>
+        <div class="col-xs-12 col-sm-8">
+            <p class="form-control-static">{$packageName|htmlentities}</p>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">套餐到期:</label>
+        <div class="col-xs-12 col-sm-8">
+            <p class="form-control-static">{:$row.package_expiretime ? datetime($row.package_expiretime) : '长期有效'}</p>
+            <p class="help-block">续期与套餐变更请使用租户列表中的“服务操作”。</p>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">Logo:</label>
+        <div class="col-xs-12 col-sm-8">
+            <div class="input-group">
+                <input id="c-logo" class="form-control" size="50" name="row[logo]" type="text" value="{$row.logo|htmlentities}">
+                <div class="input-group-addon no-border no-padding">
+                    <span><button type="button" id="faupload-logo" class="btn btn-danger faupload" data-input-id="c-logo" data-mimetype="image/gif,image/jpeg,image/png,image/jpg,image/bmp,image/webp" data-multiple="false"><i class="fa fa-upload"></i> {:__('Upload')}</button></span>
+                    <span><button type="button" id="fachoose-logo" class="btn btn-primary fachoose" data-input-id="c-logo" data-mimetype="image/*" data-multiple="false"><i class="fa fa-list"></i> {:__('Choose')}</button></span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">联系人:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-contact_name" class="form-control" name="row[contact_name]" type="text" value="{$row.contact_name|default=''|htmlentities}">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">联系电话:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-contact_mobile" class="form-control" name="row[contact_mobile]" type="text" value="{$row.contact_mobile|default=''|htmlentities}">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Address')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-address" class="form-control" name="row[address]" type="text" value="{$row.address|default=''|htmlentities|raw}">
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">Content:</label>
+        <div class="col-xs-12 col-sm-8">
+            <textarea id="c-content" class="form-control editor" rows="5" name="row[content]">{$row.content|default=''|htmlentities}</textarea>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">{:__('Status')}:</label>
+        <div class="col-xs-12 col-sm-8">
+            <p class="form-control-static">
+                {if $row.status == 1}待审核{elseif $row.status == 2}审核通过{else/}审核拒绝{/if}
+            </p>
+            <p class="help-block">审核状态与原因请通过租户列表中的“审核”操作维护。</p>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">Reason:</label>
+        <div class="col-xs-12 col-sm-8">
+            <p class="form-control-static">{$row.reason|default='—'|htmlentities}</p>
+        </div>
+    </div>
+    <div class="form-group hidden layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-primary btn-embossed disabled">{:__('OK')}</button>
+            <button type="reset" class="btn btn-default btn-embossed">{:__('Reset')}</button>
+        </div>
+    </div>
+</form>

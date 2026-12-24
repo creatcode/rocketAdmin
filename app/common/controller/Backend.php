@@ -153,27 +153,4 @@ class Backend extends BackendBase
         //渲染管理员对象
         $this->view->assign('admin', Session::get('admin'));
     }
-
-    /**
-     * 加载语言文件
-     * @param string $name
-     */
-    protected function loadlang($name)
-    {
-        $name = parse_name($name);
-        $name = preg_match("/^([a-zA-Z0-9_\.\/]+)\$/i", $name) ? $name : 'index';
-        $lang = $this->app->lang->getLangSet();
-        $lang = preg_match("/^([a-zA-Z\-_]{2,10})\$/i", $lang) ? $lang : 'zh-cn';
-        $this->app->lang->load(app_path()  . '/lang/' . $lang . '/' . str_replace('.', '/', $name) . '.php');
-    }
-
-    /**
-     * 渲染配置信息
-     * @param mixed $name  键名或数组
-     * @param mixed $value 值
-     */
-    protected function assignconfig($name, $value = '')
-    {
-        $this->view->config = array_merge($this->view->config ? $this->view->config : [], is_array($name) ? $name : [$name => $value]);
-    }
 }

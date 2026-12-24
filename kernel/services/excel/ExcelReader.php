@@ -288,8 +288,10 @@ class ExcelReader
      */
     protected function reader(string $path, array $options): IReader
     {
-        $readerType = $options['reader_type'] ?? IOFactory::identify($path);
-        $reader = IOFactory::createReader((string) $readerType);
+        $readerType = $options['reader_type'] ?? (strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'csv' ? 'Csv' : IOFactory::identify($path));
+        $reader = $readerType === 'Csv'
+            ? (new CsvReader())->setEscapeCharacter((string) ($options['escape'] ?? ''))
+            : IOFactory::createReader((string) $readerType);
         $reader->setReadDataOnly((bool) ($options['read_data_only'] ?? true));
 
         return $reader;

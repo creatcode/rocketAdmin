@@ -13,9 +13,9 @@ $lang = [
 
 $langSet = '';
 
-if (isset($_GET['lang'])) {
+if (is_string($_GET['lang'] ?? null)) {
     $langSet = strtolower($_GET['lang']);
-} elseif (isset($_COOKIE[config('lang.cookie_var')])) {
+} elseif (is_string($_COOKIE[config('lang.cookie_var')] ?? null)) {
     $langSet = strtolower($_COOKIE[config('lang.cookie_var')]);
 } elseif (isset($_SERVER['HTTP_ACCEPT_LANGUAGE'])) {
 preg_match('/^([a-z\d\-]+)/i', $_SERVER['HTTP_ACCEPT_LANGUAGE'], $matches);

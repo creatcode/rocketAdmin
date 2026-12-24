@@ -5,7 +5,7 @@ return [
     // Session初始化
     \think\middleware\SessionInit::class,
     // 多语言加载
-    \think\middleware\LoadLangPack::class,
+    \app\common\middleware\LoadLangPack::class,
     // 系统初始化
     app\common\middleware\CommonInit::class,
     app\admin\middleware\AdminLog::class

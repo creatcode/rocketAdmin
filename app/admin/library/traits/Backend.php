@@ -4,7 +4,7 @@ namespace app\admin\library\traits;
 
 use Exception;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
-use PhpOffice\PhpSpreadsheet\Reader\Csv as CsvReader;
+use kernel\services\excel\CsvReader;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use PhpOffice\PhpSpreadsheet\Writer\Csv;
@@ -19,6 +19,48 @@ use think\response\Json;
 
 trait Backend
 {
+    /** 获取当前模型允许写入的真实表字段。 */
+    protected function getModelAllowFields(): array
+    {
+        $query = $this->model->db();
+        return $query->getConnection()->getTableFields($query->getTable());
+    }
+
+    /** 按模型命名空间确定对应验证器类名。 */
+    protected function getValidateClassName(): string
+    {
+        return str_replace("\\model\\", "\\validate\\", get_class($this->model));
+    }
+
+    /** 兼容数组或逗号分隔的 ID 列表并去重。 */
+    protected function normalizeIds($ids): array
+    {
+        $ids = is_array($ids) ? $ids : explode(',', (string)$ids);
+        return array_values(array_unique(array_filter($ids, static function ($id) {
+            return $id !== '' && $id !== null;
+        })));
+    }
+
+    /** 编辑前处理允许更新的字段，租户入口可排除归属字段。 */
+    protected function preExcludeEditFields(array $params): array
+    {
+        return $params;
+    }
+
+    /** 按管理员权限过滤批量更新字段，租户入口可覆写。 */
+    protected function filterMultiFields(array $values): array
+    {
+        return $this->auth->isSuperAdmin() ? $values : array_intersect_key($values, array_flip(is_array($this->multiFields) ? $this->multiFields : explode(',', $this->multiFields)));
+    }
+
+    /** 导入前补齐管理员归属，租户入口可同时补齐店铺归属。 */
+    protected function fillImportFields(array $params, array $fieldArr): array
+    {
+        if (empty($params['admin_id']) && in_array('admin_id', $fieldArr, true)) {
+            $params['admin_id'] = $this->auth->isLogin() ? $this->auth->id : 0;
+        }
+        return $params;
+    }
 
     /**
      * 排序使用当前控制器模型，禁止客户端切换数据表或绕过数据范围。
@@ -46,12 +88,12 @@ trait Backend
         }
         $order = strtolower($this->request->post('orderway', '')) === 'asc' ? 'ASC' : 'DESC';
         $pk = $this->model->getPk();
-        $adminIds = $this->getDataLimitAdminIds();
+        $limitConditions = $this->getDataLimitWhere();
         try {
-            $this->model->db()->getConnection()->transaction(function () use ($ids, $pid, $order, $pk, $adminIds) {
+            $this->model->db()->getConnection()->transaction(function () use ($ids, $pid, $order, $pk, $limitConditions) {
                 $query = $this->model->whereIn($pk, $ids);
-                if (is_array($adminIds)) {
-                    $query->whereIn($this->dataLimitField, $adminIds);
+                foreach ($limitConditions as $condition) {
+                    $query->where($condition[0], $condition[1], $condition[2]);
                 }
                 if ($pid !== '') {
                     $query->whereIn('pid', explode(',', (string)$pid));
@@ -110,12 +152,12 @@ trait Backend
         return $params;
     }
 
-    private function validateModel(array $params, string $scene, ?\think\Model $row = null): void
+    protected function validateModel(array $params, string $scene, ?\think\Model $row = null): void
     {
         if (!$this->modelValidate) {
             return;
         }
-        $name = str_replace("\\model\\", "\\validate\\", get_class($this->model));
+        $name = $this->getValidateClassName();
         $validate = is_bool($this->modelValidate) ? ($this->modelSceneValidate ? $name . '.' . $scene : $name) : $this->modelValidate;
         $validator = validate($validate);
         $connection = $this->model->getConnection();
@@ -234,10 +276,7 @@ trait Backend
             $this->error(__('Parameter %s can not be empty', ''));
         }
         $params = $this->preExcludeFields($params);
-
-        if ($this->dataLimit && $this->dataLimitFieldAutoFill) {
-            $params[$this->dataLimitField] = $this->auth->id;
-        }
+        $params = $this->fillDataLimitFields($params);
 
         $this->runInTransaction(function () use ($params) {
             $this->validateModel($params, 'add');
@@ -261,13 +300,9 @@ trait Backend
      */
     public function edit($ids = null)
     {
-        $row = $this->model->find($ids);
+        $row = $this->model->where($this->getDataLimitWhere())->find($ids);
         if (!$row) {
             $this->error(__('No Results were found'));
-        }
-        $adminIds = $this->getDataLimitAdminIds();
-        if (is_array($adminIds) && !in_array($row[$this->dataLimitField], $adminIds)) {
-            $this->error(__('You have no permission'));
         }
         if (false === $this->request->isPost()) {
             $this->view->assign('row', $row);
@@ -278,6 +313,7 @@ trait Backend
             $this->error(__('Parameter %s can not be empty', ''));
         }
         $params = $this->preExcludeFields($params);
+        $params = $this->preExcludeEditFields($params);
         $params = $this->bindTrustedPrimaryKey($params, $row);
 
         $this->runInTransaction(function () use ($row, $params) {
@@ -311,11 +347,8 @@ trait Backend
             $this->error(__('Parameter %s can not be empty', 'ids'));
         }
         $pk = $this->model->getPk();
-        $adminIds = $this->getDataLimitAdminIds();
+        $where = $this->getDataLimitWhere();
         $where[] = [$pk, 'in', $ids];
-        if (is_array($adminIds)) {
-            $where[] = [$this->dataLimitField, 'in', $adminIds];
-        }
 
         $count = $this->runInTransaction(function () use ($where) {
             $count = 0;
@@ -347,11 +380,7 @@ trait Backend
         }
         $ids = $ids ?: $this->request->post('ids');
         $pk = $this->model->getPk();
-        $adminIds = $this->getDataLimitAdminIds();
-        $where = [];
-        if (is_array($adminIds)) {
-            $where[] = [$this->dataLimitField, 'in', $adminIds];
-        }
+        $where = $this->getDataLimitWhere();
         if ($ids) {
             $where[] = [$pk, 'in', $ids];
         }
@@ -387,11 +416,7 @@ trait Backend
             $this->error(__('Parameter %s can not be empty', 'ids'));
         }
         $pk = $this->model->getPk();
-        $adminIds = $this->getDataLimitAdminIds();
-        $where = [];
-        if (is_array($adminIds)) {
-            $where[] = [$this->dataLimitField, 'in', $adminIds];
-        }
+        $where = $this->getDataLimitWhere();
         if ($ids) {
             $where[] = [$pk, 'in', $ids];
         }
@@ -433,16 +458,13 @@ trait Backend
             $this->error(__('No rows were updated'));
         }
         parse_str($this->request->post('params'), $values);
-        $values = $this->auth->isSuperAdmin() ? $values : array_intersect_key($values, array_flip(is_array($this->multiFields) ? $this->multiFields : explode(',', $this->multiFields)));
+        $values = $this->filterMultiFields($values);
         if (empty($values)) {
             $this->error(__('You have no permission'));
         }
-        $adminIds = $this->getDataLimitAdminIds();
         $pk = $this->model->getPk();
+        $where = $this->getDataLimitWhere();
         $where[] = [$pk, 'in', $ids];
-        if (is_array($adminIds)) {
-            $where[] = [$this->dataLimitField, 'in', $adminIds];
-        }
 
         $count = $this->runInTransaction(function () use ($where, $values) {
             $count = 0;
@@ -459,6 +481,14 @@ trait Backend
             $this->success();
         }
         $this->error(__('No rows were updated'));
+    }
+
+    /** 仅接受整数或十进制数字字符串，避免表格布尔值和浮点数参与权限比较。 */
+    protected function importIdAllowed($value, array $allowed): bool
+    {
+        return (is_int($value) || is_string($value))
+            && preg_match('/^[0-9]+$/D', (string) $value)
+            && in_array((string) $value, $allowed, true);
     }
 
     /**
@@ -490,7 +520,8 @@ trait Backend
             $this->error(__('No results were found'));
         }
         //附件归属校验：必须存在附件记录，且物理文件就是该记录指向的文件（等价于限定在实际上传目录内）
-        $attachment = \app\common\model\Attachment::where('url', '/' . ltrim((string)$file, '/\\'))->find();
+        $attachmentUrl = '/' . ltrim((string)$file, '/\\');
+        $attachment = \app\common\model\Attachment::where('url', $attachmentUrl)->find();
         if (!$attachment) {
             $this->error(__('No results were found'));
         }
@@ -500,7 +531,7 @@ trait Backend
         //归属判定独立于目标表的 dataLimit 开关：非超级管理员只能导入本人或被管理子管理员上传的附件
         if (!$this->auth->isSuperAdmin()) {
             $adminIds = $this->dataLimit == 'auth' ? $this->auth->getChildrenAdminIds(true) : [$this->auth->id];
-            if (!in_array((int)$attachment['admin_id'], array_map('intval', $adminIds))) {
+            if (!$this->importIdAllowed($attachment['admin_id'], array_map('strval', $adminIds))) {
                 $this->error(__('You have no permission'));
             }
         }
@@ -535,10 +566,10 @@ trait Backend
         //加载文件
         $insert = [];
         try {
-            $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($filePath);
+            $reader = $ext === 'csv' ? new CsvReader() : \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($filePath);
             if ($reader instanceof CsvReader) {
                 $encoding = mb_detect_encoding(file_get_contents($filePath), ['UTF-8', 'GBK', 'ISO-8859-1', 'BIG5']);
-                $reader->setInputEncoding(CsvReader::guessEncoding($filePath, $encoding));
+                $reader->setEscapeCharacter('')->setInputEncoding(CsvReader::guessEncoding($filePath, $encoding));
             }
             $spreadsheet = $reader->load($filePath);
 
@@ -548,26 +579,34 @@ trait Backend
             $highestColumnIndex = Coordinate::columnIndexFromString($highestColumn);
 
             // 读取表头
-            $fields = [];
+            // 旧式反斜杠转义可能导致拆列，禁止静默丢弃超出表头的值。
+            if ($ext === 'csv' && $sheet->getHighestDataColumn() !== $sheet->getHighestDataColumn(1)) {
+                throw new \think\Exception(__('Unknown data format'));
+            }
+            $columnMap = [];
+            $mappedFields = [];
             for ($col = 1; $col <= $highestColumnIndex; $col++) {
                 $columnLetter = Coordinate::stringFromColumnIndex($col);
-                $fields[] = $sheet->getCell($columnLetter . '1')->getValue();
+                $field = $sheet->getCell($columnLetter . '1')->getValue();
+                if ($field === null || $field === '' || !isset($fieldArr[$field])) {
+                    continue;
+                }
+                $target = $fieldArr[$field];
+                // 映射前拒绝重复有效列指向同一字段，避免静默覆盖。
+                if (isset($mappedFields[$target])) {
+                    throw new \think\Exception(__('Unknown data format'));
+                }
+                $mappedFields[$target] = true;
+                $columnMap[$col] = $target;
             }
 
             // 读取数据行
             for ($row = 2; $row <= $highestRow; $row++) {
-                $values = [];
-                for ($col = 1; $col <= $highestColumnIndex; $col++) {
-                    $columnLetter = Coordinate::stringFromColumnIndex($col);
-                    $val = $sheet->getCell($columnLetter . $row)->getValue();
-                    $values[] = is_null($val) ? '' : $val;
+                $rowData = [];
+                foreach ($columnMap as $col => $field) {
+                    $cell = Coordinate::stringFromColumnIndex($col) . $row;
+                    $rowData[$field] = $sheet->getCell($cell)->getValue() ?? '';
                 }
-                $rowData = array_combine($fields, $values);
-                $rowData = array_filter($rowData, fn($k) => isset($fieldArr[$k]) && $k !== '', ARRAY_FILTER_USE_KEY);
-                $rowData = array_combine(
-                    array_map(fn($k) => $fieldArr[$k], array_keys($rowData)),
-                    $rowData
-                );
                 if ($rowData) {
                     $insert[] = $rowData;
                 }
@@ -585,22 +624,31 @@ trait Backend
             $connection->transaction(function () use ($insert, $fieldArr) {
                 $pk = $this->model->getPk();
                 $modelClass = get_class($this->model);
-                $scopeField = $this->dataLimitField;
-                $adminIds = $this->getDataLimitAdminIds();
+                $scopeField = $this->getDataLimitFieldName();
+                $adminIds = $this->getDataLimitAdminIds($scopeField);
+                $limits = is_array($adminIds) ? [$scopeField => array_map('strval', $adminIds)] : [];
+                $where = $this->getDataLimitWhere();
                 foreach ($insert as $params) {
+                    // 自动填充或剔除字段前，先校验表格显式指定的归属。
+                    foreach ($limits as $field => $allowed) {
+                        $value = $params[$field] ?? '';
+                        if ($value !== '' && !$this->importIdAllowed($value, $allowed)) {
+                            throw new \think\Exception(__('You have no permission'));
+                        }
+                    }
+                    if (isset($params[$pk]) && !is_int($params[$pk]) && !is_string($params[$pk])) {
+                        throw new \think\Exception(__('You have no permission'));
+                    }
                     $params = $this->preExcludeFields($params);
                     if (!empty($params[$pk])) {
                         if (!$this->auth->check($this->request->controllerPath . '/edit')) {
                             throw new \think\Exception(__('You have no permission'));
                         }
-                        $query = $this->model->where($pk, $params[$pk]);
-                        if (is_array($adminIds)) {
-                            $query->whereIn($scopeField, $adminIds);
-                        }
-                        $row = $query->lock(true)->find();
+                        $row = $this->model->where($where)->where($pk, $params[$pk])->lock(true)->find();
                         if (!$row) {
                             throw new \think\Exception(__('You have no permission'));
                         }
+                        $params = $this->preExcludeEditFields($params);
                         if ($this->dataLimit) {
                             unset($params[$scopeField]);
                         }
@@ -608,14 +656,12 @@ trait Backend
                         unset($params[$pk]);
                     } else {
                         unset($params[$pk]);
-                        if ($this->dataLimit && $this->dataLimitFieldAutoFill) {
-                            $params[$scopeField] = $this->auth->id;
-                        }
-                        if (in_array('admin_id', $fieldArr) && empty($params['admin_id'])) {
-                            $params['admin_id'] = $this->auth->isLogin() ? $this->auth->id : 0;
-                        }
-                        if (is_array($adminIds) && (!isset($params[$scopeField]) || !in_array($params[$scopeField], $adminIds))) {
-                            throw new \think\Exception(__('You have no permission'));
+                        $params = $this->fillImportFields($params, $fieldArr);
+                        $params = $this->fillDataLimitFields($params);
+                        foreach ($limits as $field => $allowed) {
+                            if (!$this->importIdAllowed($params[$field] ?? null, $allowed)) {
+                                throw new \think\Exception(__('You have no permission'));
+                            }
                         }
                         $this->validateModel($params, 'add');
                         $row = new $modelClass();
@@ -715,7 +761,7 @@ trait Backend
      */
     protected function fastExportCsv($headers, $fieldNames, $data = [], $fileName = '', $exportLimit = 100000)
     {
-        $tempFile = tempnam(sys_get_temp_dir(), 'export_') . '.csv';
+        $tempFile = tempnam(sys_get_temp_dir(), 'export_');
 
         try {
             $fp = fopen($tempFile, 'w');
@@ -725,7 +771,7 @@ trait Backend
 
             // BOM + 表头
             fprintf($fp, "\xEF\xBB\xBF");
-            fputcsv($fp, $headers);
+            fputcsv($fp, $headers, ',', '"', '');
 
             $totalWritten = 0;
             $batchSize = 2000;
@@ -751,7 +797,7 @@ trait Backend
                     $line[] = $value;
                 }
 
-                fputcsv($fp, $line);
+                fputcsv($fp, $line, ',', '"', '');
                 $totalWritten++;
 
                 if ($totalWritten % 20000 === 0) {

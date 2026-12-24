@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="{$config.language}">
+<head>
+    {include file="common/meta" /}
+    <style type="text/css">
+        :root {
+            --tenant-text: #172033;
+            --tenant-muted: #667085;
+            --tenant-line: #e4e8ef;
+            --tenant-primary: #2563eb;
+            --tenant-primary-hover: #1d4ed8;
+            --tenant-warning: #b45309;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            color: var(--tenant-text);
+            background:
+                radial-gradient(circle at 15% 18%, rgba(37, 99, 235, 0.08), transparent 30%),
+                radial-gradient(circle at 86% 78%, rgba(20, 184, 166, 0.08), transparent 28%),
+                linear-gradient(135deg, #fbfcff 0%, #f1f5f9 100%);
+            font-family: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        }
+
+        .tenant-login-page {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 20px;
+        }
+
+        .login-shell {
+            width: min(100%, 940px);
+            min-height: 560px;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(380px, 0.95fr);
+            overflow: hidden;
+            border: 1px solid rgba(226, 232, 240, 0.9);
+            border-radius: 18px;
+            background: rgba(255, 255, 255, 0.9);
+            box-shadow: 0 24px 70px rgba(15, 23, 42, 0.09);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            animation: shellIn 0.56s cubic-bezier(0.16, 1, 0.3, 1) both;
+        }
+
+        /* 左侧只放浅色小插图，保持页面干净 */
+        .tenant-visual {
+            position: relative;
+            min-height: 560px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 54px;
+            isolation: isolate;
+            background:
+                linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(248, 250, 252, 0.92)),
+                #f8fafc;
+        }
+
+        .tenant-visual:before {
+            content: "";
+            position: absolute;
+            inset: 34px;
+            z-index: 1;
+            border-radius: 16px;
+            border: 1px solid #edf1f7;
+            background:
+                linear-gradient(rgba(148, 163, 184, 0.09) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.09) 1px, transparent 1px);
+            background-size: 28px 28px;
+            animation: gridDrift 14s linear infinite;
+        }
+
+        .tenant-visual:after {
+            content: "";
+            position: absolute;
+            z-index: 0;
+            width: 560px;
+            height: 560px;
+            left: 50%;
+            top: 50%;
+            margin-left: -280px;
+            margin-top: -280px;
+            border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%;
+            background:
+                radial-gradient(circle at 28% 28%, rgba(255, 255, 255, 0.78), transparent 26%),
+                linear-gradient(135deg, rgba(37, 99, 235, 0.22) 0%, rgba(20, 184, 166, 0.2) 54%, rgba(147, 197, 253, 0.18) 100%);
+            filter: blur(34px);
+            opacity: 0.95;
+            animation: tenantLiquidMorph 9s linear infinite;
+        }
+
+        .motion-dot {
+            position: absolute;
+            z-index: 1;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #2563eb;
+            box-shadow: 0 0 0 10px rgba(37, 99, 235, 0.12);
+            animation: dotFloat 2.6s ease-in-out infinite;
+        }
+
+        .motion-dot-one {
+            left: 22%;
+            top: 25%;
+        }
+
+        .motion-dot-two {
+            right: 21%;
+            bottom: 28%;
+            width: 12px;
+            height: 12px;
+            background: #14b8a6;
+            box-shadow: 0 0 0 9px rgba(20, 184, 166, 0.13);
+            animation-delay: 0.7s;
+        }
+
+        .motion-ring {
+            position: absolute;
+            z-index: 1;
+            right: 18%;
+            top: 22%;
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            border: 8px solid rgba(37, 99, 235, 0.12);
+            border-top-color: rgba(37, 99, 235, 0.82);
+            animation: ringSpin 2.4s linear infinite;
+        }
+
+        .motion-scan {
+            position: absolute;
+            z-index: 2;
+            left: 18%;
+            right: 18%;
+            top: 34%;
+            height: 3px;
+            border-radius: 999px;
+            background: linear-gradient(90deg, transparent, rgba(37, 99, 235, 0.78), transparent);
+            box-shadow: 0 0 18px rgba(37, 99, 235, 0.3);
+            animation: scanMove 2.2s ease-in-out infinite;
+        }
+
+        .tenant-illustration {
+            position: relative;
+            z-index: 3;
+            width: min(74%, 310px);
+            height: auto;
+            display: block;
+            filter: drop-shadow(0 18px 28px rgba(37, 99, 235, 0.1));
+            animation: illustrationFloat 3.8s ease-in-out infinite;
+            transform-origin: center;
+            will-change: transform;
+        }
+
+        .tenant-illustration .ill-card {
+            animation: cardRise 0.62s cubic-bezier(0.16, 1, 0.3, 1) 0.16s both;
+            transform-box: fill-box;
+            transform-origin: center;
+        }
+
+        .tenant-illustration .ill-user {
+            animation: cardRise 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+            transform-box: fill-box;
+            transform-origin: center;
+        }
+
+        .tenant-illustration .ill-check {
+            animation: popIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both, softPulse 2.8s ease-in-out 1.2s infinite;
+            transform-box: fill-box;
+            transform-origin: 246px 52px;
+        }
+
+        .tenant-illustration .ill-plus {
+            animation: popIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.52s both, softBounce 3s ease-in-out 1.3s infinite;
+            transform-box: fill-box;
+            transform-origin: 66px 188px;
+        }
+
+        .tenant-illustration .ill-line {
+            animation: lineGlow 2.4s ease-in-out infinite;
+        }
+
+        .tenant-illustration .ill-line:nth-of-type(2) {
+            animation-delay: 0.2s;
+        }
+
+        .tenant-illustration .ill-line:nth-of-type(3) {
+            animation-delay: 0.4s;
+        }
+
+        .tenant-form-side {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 48px 46px;
+            background: #fff;
+            border-left: 1px solid #eef2f7;
+        }
+
+        .login-panel {
+            width: min(100%, 390px);
+            animation: panelIn 0.52s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
+        }
+
+        .form-header {
+            margin-bottom: 30px;
+        }
+
+        .form-kicker {
+            display: inline-flex;
+            align-items: center;
+            height: 28px;
+            padding: 0 10px;
+            margin-bottom: 14px;
+            border: 1px solid #dbeafe;
+            border-radius: 999px;
+            background: #eff6ff;
+            color: var(--tenant-primary);
+            font-size: 12px;
+            font-weight: 700;
+            transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .form-kicker:hover {
+            border-color: #bfdbfe;
+            background: #dbeafe;
+        }
+
+        .form-header h2 {
+            margin: 0;
+            color: var(--tenant-text);
+            font-size: 30px;
+            line-height: 1.22;
+            font-weight: 750;
+            letter-spacing: 0;
+        }
+
+        .form-header p {
+            margin: 10px 0 0;
+            color: var(--tenant-muted);
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .label-text {
+            display: block;
+            margin-bottom: 8px;
+            color: #344054;
+            font-size: 13px;
+            font-weight: 650;
+        }
+
+        .input-field {
+            width: 100%;
+            height: 50px;
+            padding: 0 14px;
+            border: 1px solid var(--tenant-line);
+            border-radius: 10px;
+            background: #fff;
+            color: var(--tenant-text);
+            font-size: 14px;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .input-field::placeholder {
+            color: #98a2b3;
+        }
+
+        .input-field:hover {
+            border-color: #cbd5e1;
+            background: #fcfdff;
+        }
+
+        .input-field:focus {
+            outline: none;
+            border-color: var(--tenant-primary);
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
+            transform: translateY(-1px);
+        }
+
+        .captcha-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 122px;
+            gap: 10px;
+        }
+
+        .captcha-img {
+            width: 122px;
+            height: 50px;
+            object-fit: cover;
+            border: 1px solid var(--tenant-line);
+            border-radius: 10px;
+            background: #fff;
+            cursor: pointer;
+            transition: border-color 0.2s ease, opacity 0.2s ease, transform 0.2s ease;
+        }
+
+        .captcha-img:hover {
+            border-color: var(--tenant-primary);
+            opacity: 0.92;
+            transform: translateY(-1px);
+        }
+
+        .keep-row {
+            min-height: 24px;
+            margin: 2px 0 24px;
+            display: flex;
+            align-items: center;
+        }
+
+        .keep-row label {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin: 0;
+            color: var(--tenant-muted);
+            font-size: 13px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .keep-row input {
+            width: 16px;
+            height: 16px;
+            margin: 0;
+            accent-color: var(--tenant-primary);
+            cursor: pointer;
+        }
+
+        .btn-go {
+            position: relative;
+            width: 100%;
+            height: 52px;
+            border: 0;
+            border-radius: 10px;
+            background: var(--tenant-primary);
+            color: #fff;
+            font-size: 15px;
+            font-weight: 700;
+            cursor: pointer;
+            overflow: hidden;
+            transition: background-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+            box-shadow: 0 15px 30px rgba(37, 99, 235, 0.2);
+        }
+
+        .btn-go:before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: -45%;
+            width: 34%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.36), transparent);
+            transform: skewX(-18deg);
+            animation: buttonShine 2.8s ease-in-out infinite;
+        }
+
+        .btn-go:hover {
+            background: var(--tenant-primary-hover);
+            box-shadow: 0 18px 36px rgba(37, 99, 235, 0.26);
+            transform: translateY(-1px);
+        }
+
+        .btn-go:active {
+            transform: translateY(0);
+            box-shadow: 0 10px 20px rgba(37, 99, 235, 0.2);
+        }
+
+        .btn-go:focus {
+            outline: none;
+            box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16), 0 15px 30px rgba(37, 99, 235, 0.2);
+        }
+
+        #errtips {
+            padding: 11px 13px;
+            margin-bottom: 18px;
+            border: 1px solid #fed7aa;
+            border-radius: 10px;
+            background: #fff7ed;
+            color: var(--tenant-warning);
+            font-size: 13px;
+            line-height: 1.55;
+        }
+
+        .copyright {
+            margin-top: 28px;
+            color: #98a2b3;
+            font-size: 12px;
+            text-align: center;
+        }
+
+        @keyframes shellIn {
+            from {
+                opacity: 0;
+                transform: translateY(18px) scale(0.985);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        @keyframes panelIn {
+            from {
+                opacity: 0;
+                transform: translateX(18px);
+            }
+            to {
+                opacity: 1;
+                transform: translateX(0);
+            }
+        }
+
+        @keyframes illustrationFloat {
+            0%, 100% {
+                transform: translateY(0) rotate(0deg);
+            }
+            50% {
+                transform: translateY(-14px) rotate(-0.6deg);
+            }
+        }
+
+        @keyframes cardRise {
+            from {
+                opacity: 0;
+                transform: translateY(12px) scale(0.96);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+        }
+
+        @keyframes popIn {
+            from {
+                opacity: 0;
+                transform: scale(0.72);
+            }
+            to {
+                opacity: 1;
+                transform: scale(1);
+            }
+        }
+
+        @keyframes softPulse {
+            0%, 100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+            50% {
+                transform: scale(1.08);
+                opacity: 0.86;
+            }
+        }
+
+        @keyframes softBounce {
+            0%, 100% {
+                transform: translateY(0) scale(1);
+            }
+            50% {
+                transform: translateY(-7px) scale(1.04);
+            }
+        }
+
+        @keyframes lineGlow {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.48;
+            }
+        }
+
+        @keyframes gridDrift {
+            from {
+                background-position: 0 0, 0 0;
+            }
+            to {
+                background-position: 28px 28px, 28px 28px;
+            }
+        }
+
+        @keyframes tenantLiquidMorph {
+            0%, 100% {
+                border-radius: 40% 60% 70% 30% / 40% 50% 60% 50%;
+                transform: rotate(0deg) scale(1);
+            }
+            33% {
+                border-radius: 70% 30% 50% 50% / 30% 30% 70% 70%;
+                transform: rotate(120deg) scale(1.08);
+            }
+            66% {
+                border-radius: 30% 60% 70% 40% / 50% 60% 30% 40%;
+                transform: rotate(240deg) scale(0.94);
+            }
+        }
+
+        @keyframes dotFloat {
+            0%, 100% {
+                transform: translate3d(0, 0, 0) scale(1);
+                opacity: 0.78;
+            }
+            50% {
+                transform: translate3d(0, -28px, 0) scale(1.12);
+                opacity: 1;
+            }
+        }
+
+        @keyframes ringSpin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+
+        @keyframes scanMove {
+            0%, 100% {
+                transform: translateY(-54px);
+                opacity: 0.12;
+            }
+            50% {
+                transform: translateY(92px);
+                opacity: 0.9;
+            }
+        }
+
+        @keyframes buttonShine {
+            0% {
+                left: -48%;
+                opacity: 0;
+            }
+            35% {
+                opacity: 1;
+            }
+            70%, 100% {
+                left: 118%;
+                opacity: 0;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *,
+            *:before,
+            *:after {
+                animation-duration: 0.01ms !important;
+                animation-iteration-count: 1 !important;
+                scroll-behavior: auto !important;
+                transition-duration: 0.01ms !important;
+            }
+
+            .tenant-visual:before {
+                animation: none !important;
+            }
+
+            .tenant-visual:after {
+                animation: none !important;
+            }
+        }
+
+        @media (max-width: 900px) {
+            .login-shell {
+                grid-template-columns: 1fr;
+                width: min(100%, 520px);
+            }
+
+            .tenant-visual {
+                min-height: 250px;
+                padding: 34px;
+            }
+
+            .tenant-visual:before {
+                inset: 22px;
+            }
+
+            .tenant-illustration {
+                width: min(60%, 230px);
+            }
+
+            .motion-ring {
+                width: 54px;
+                height: 54px;
+                border-width: 6px;
+            }
+
+            .tenant-form-side {
+                padding: 36px 30px 40px;
+                border-left: 0;
+                border-top: 1px solid #eef2f7;
+            }
+        }
+
+        @media (max-width: 520px) {
+            .tenant-login-page {
+                padding: 24px 14px;
+            }
+
+            .login-shell {
+                border-radius: 14px;
+            }
+
+            .tenant-visual {
+                min-height: 210px;
+            }
+
+            .tenant-illustration {
+                width: min(68%, 210px);
+            }
+
+            .tenant-form-side {
+                padding: 30px 20px 34px;
+            }
+
+            .form-header h2 {
+                font-size: 26px;
+            }
+
+            .captcha-row {
+                grid-template-columns: 1fr;
+            }
+
+            .captcha-img {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="tenant-login-page">
+        <div class="login-shell">
+            <section class="tenant-visual">
+                <span class="motion-dot motion-dot-one"></span>
+                <span class="motion-dot motion-dot-two"></span>
+                <span class="motion-ring"></span>
+                <span class="motion-scan"></span>
+                <svg class="tenant-illustration" viewBox="0 0 320 260" role="img" aria-label="租户端登录插图">
+                    <defs>
+                        <linearGradient id="tenantCard" x1="42" y1="38" x2="274" y2="222" gradientUnits="userSpaceOnUse">
+                            <stop stop-color="#ffffff" />
+                            <stop offset="1" stop-color="#eef5ff" />
+                        </linearGradient>
+                        <linearGradient id="tenantBlue" x1="104" y1="58" x2="218" y2="184" gradientUnits="userSpaceOnUse">
+                            <stop stop-color="#4f8cff" />
+                            <stop offset="1" stop-color="#2563eb" />
+                        </linearGradient>
+                    </defs>
+                    <g class="ill-card">
+                        <rect x="46" y="34" width="228" height="172" rx="22" fill="url(#tenantCard)" stroke="#dbe5f2" />
+                        <rect x="70" y="62" width="180" height="26" rx="8" fill="#e7eef8" />
+                        <circle cx="84" cy="75" r="5" fill="#93a4bb" />
+                        <circle cx="101" cy="75" r="5" fill="#b8c4d4" />
+                        <rect class="ill-line" x="176" y="112" width="60" height="12" rx="6" fill="#cbd8ea" />
+                        <rect class="ill-line" x="176" y="136" width="74" height="12" rx="6" fill="#d8e2ee" />
+                        <rect class="ill-line" x="176" y="160" width="48" height="12" rx="6" fill="#e0e8f2" />
+                    </g>
+                    <g class="ill-user">
+                        <rect x="78" y="112" width="86" height="52" rx="12" fill="url(#tenantBlue)" />
+                        <path d="M117 149c0-14 9-24 21-24s21 10 21 24" fill="none" stroke="#ffffff" stroke-width="8" stroke-linecap="round" />
+                        <circle cx="138" cy="126" r="13" fill="#ffffff" />
+                        <rect x="118" y="202" width="84" height="18" rx="9" fill="#d6e0ee" />
+                        <rect x="92" y="220" width="136" height="12" rx="6" fill="#c7d3e4" />
+                    </g>
+                    <g class="ill-check">
+                        <circle cx="246" cy="52" r="26" fill="#dbeafe" />
+                        <path d="M237 53l7 7 14-17" fill="none" stroke="#2563eb" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+                    </g>
+                    <g class="ill-plus">
+                        <circle cx="66" cy="188" r="18" fill="#ccfbf1" />
+                        <path d="M58 188h16M66 180v16" stroke="#14b8a6" stroke-width="5" stroke-linecap="round" />
+                    </g>
+                </svg>
+            </section>
+
+            <main class="tenant-form-side">
+                <div class="login-panel">
+                    <div class="form-header">
+                        <span class="form-kicker">TENANT LOGIN</span>
+                        <h2>{:__('Tenant Login')}</h2>
+                        <p>请使用租户管理员账号登录</p>
+                    </div>
+
+                    <form action="" method="post" id="login-form">
+                        <!--@AdminLoginFormBegin-->
+                        <div id="errtips" class="hide"></div>
+                        {:token_field()}
+
+                        <div class="form-group">
+                            <span class="label-text">{:__('Username')}</span>
+                            <input type="text" class="input-field" name="username" placeholder="{:__('Please enter your username')}" autocomplete="off" data-rule="{:__('Username')}:required;username" />
+                        </div>
+
+                        <div class="form-group">
+                            <span class="label-text">{:__('Password')}</span>
+                            <input type="password" class="input-field" name="password" placeholder="{:__('Please enter your password')}" autocomplete="off" data-rule="{:__('Password')}:required;password" />
+                        </div>
+
+                        {if config('rocket.login_captcha')}
+                        <div class="form-group">
+                            <span class="label-text">{:__('Captcha')}</span>
+                            <div class="captcha-row">
+                                <input type="text" name="captcha" class="input-field" placeholder="{:__('Captcha')}" data-rule="{:__('Captcha')}:required;length({:htmlentities(config('captcha.length'))})" autocomplete="off" />
+                                <img src="{:rtrim('__PUBLIC__', '/')}/index.php?s=/captcha" class="captcha-img" onclick="this.src = '{:rtrim('__PUBLIC__', '/')}/index.php?s=/captcha&r=' + Math.random();" />
+                            </div>
+                        </div>
+                        {/if}
+
+                        <div class="keep-row">
+                            {if $keeyloginhours>0}
+                            <label>
+                                <input type="checkbox" name="keeplogin" value="1" />
+                                {:__('Keep login')}
+                            </label>
+                            {/if}
+                        </div>
+
+                        <button type="submit" class="btn-go">{:__('Sign in')}</button>
+                        <!--@AdminLoginFormEnd-->
+                    </form>
+
+                    <div class="copyright">&copy; {:date('Y')} 租户管理平台</div>
+                </div>
+            </main>
+        </div>
+    </div>
+
+    {include file="common/script" /}
+</body>
+</html>

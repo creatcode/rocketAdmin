@@ -1,0 +1,6 @@
+
+    public function {%relationMethod%}()
+    {
+        return $this->{%relationMode%}('{%relationClassName%}', '{%relationForeignKey%}', '{%relationPrimaryKey%}', [], 'LEFT')
+            ->where('shop_id', (int) \app\tenant\library\AdminAuth::instance()->getShopId());
+    }

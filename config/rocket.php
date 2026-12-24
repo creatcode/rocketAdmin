@@ -30,6 +30,8 @@ return [
     'show_submenu'          => false,
     //后台皮肤,为空时表示使用skin-white
     'adminskin'             => '',
+    //租户后台皮肤,为空时表示使用skin-white
+    'tenantskin'            => '',
     //是否开启后台页面水印
     'watermark'             => false,
     //水印内容,支持占位符 {nickname} {username} {date} {time}
@@ -45,7 +47,7 @@ return [
     //允许跨域的域名,多个以,分隔
     'cors_request_domain'   => 'localhost,127.0.0.1',
     //版本号
-    'version'               => '1.6.10.20261130',
+    'version'               => '1.6.11.20261211',
     //系统升级配置
     'upgrade'               => [
         //是否开放后台升级入口

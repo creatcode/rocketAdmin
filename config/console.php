@@ -14,6 +14,9 @@ return [
         'app\admin\command\Api',
         'app\admin\command\UserSchema',
         'app\admin\command\PlatformSchema',
+        'app\admin\tenantcommand\Crud',
+        'app\admin\tenantcommand\Menu',
+        'app\admin\tenantcommand\Min',
         'app\admin\command\Install',
     ],
 ];

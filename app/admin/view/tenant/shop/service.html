@@ -1,0 +1,27 @@
+<form id="service-form" class="form-horizontal form-ajax" role="form" data-toggle="validator" method="POST" action="">
+    {:token_field()}
+    <input type="hidden" name="row[signature]" value="{$signature}">
+    <div class="form-group"><label class="control-label col-xs-12 col-sm-2">当前租户:</label><div class="col-xs-12 col-sm-8"><p class="form-control-static">{$row.name}（{$row.tenant_no}）</p></div></div>
+    <div class="form-group"><label class="control-label col-xs-12 col-sm-2">当前服务:</label><div class="col-xs-12 col-sm-8"><p class="form-control-static">{if $row.service_status == 'normal'}正常{else/}已停用{/if}；{$packageName}；{:$row.package_expiretime ? datetime($row.package_expiretime) : '长期有效'}</p></div></div>
+    <div class="form-group">
+        <label for="c-operation" class="control-label col-xs-12 col-sm-2">本次操作:</label>
+        <div class="col-xs-12 col-sm-8">{:build_select('operation', $actionList, $operation, ['id'=>'c-operation','class'=>'form-control selectpicker'])}</div>
+    </div>
+    <div class="form-group service-field" data-operation="renew">
+        <label for="c-days" class="control-label col-xs-12 col-sm-2">续期天数:</label>
+        <div class="col-xs-12 col-sm-8"><input id="c-days" name="row[days]" class="form-control" type="number" min="1" max="36500" step="1" value="30" data-rule="required;integer;range(1~36500)" aria-describedby="renew-help"><p id="renew-help" class="help-block">未到期的从现有到期时间起算，已到期的从现在起算。永久套餐无需续期。</p></div>
+    </div>
+    <div class="form-group service-field" data-operation="package">
+        <label for="c-package_id" class="control-label col-xs-12 col-sm-2">新套餐:</label>
+        <div class="col-xs-12 col-sm-8">{:build_select('row[package_id]', $packagedata, $row['package_id'], ['id'=>'c-package_id','class'=>'form-control selectpicker','data-rule'=>'required'])}</div>
+    </div>
+    <div class="form-group service-field" data-operation="package" id="new-expiry">
+        <label for="c-expiretime" class="control-label col-xs-12 col-sm-2">新到期时间:</label>
+        <div class="col-xs-12 col-sm-8"><input id="c-expiretime" name="row[expiretime]" class="form-control datetimepicker" type="text" data-date-format="YYYY-MM-DD HH:mm:ss" data-use-current="false" data-rule="required" aria-describedby="expiry-help"><p id="expiry-help" class="help-block">期限套餐请明确选择新的到期时间；永久套餐无需填写。不自动折算剩余服务时间。</p></div>
+    </div>
+    <div class="form-group">
+        <label for="c-remark" class="control-label col-xs-12 col-sm-2">操作理由:</label>
+        <div class="col-xs-12 col-sm-8"><textarea id="c-remark" name="row[remark]" class="form-control" rows="3" maxlength="255" data-rule="required;length(~255)" aria-describedby="operation-help" style="resize:none"></textarea><p id="operation-help" class="help-block">操作立即生效并保留记录。停用会阻止租户访问；恢复后需要重新登录。所有操作保留现有业务数据。</p></div>
+    </div>
+    <div class="form-group hidden layer-footer"><label class="control-label col-xs-12 col-sm-2"></label><div class="col-xs-12 col-sm-8"><button type="submit" class="btn btn-primary btn-embossed disabled">{:__('OK')}</button><button type="reset" class="btn btn-default btn-embossed">{:__('Reset')}</button></div></div>
+</form>

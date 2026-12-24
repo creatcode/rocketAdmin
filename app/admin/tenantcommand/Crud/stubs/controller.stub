@@ -1,0 +1,52 @@
+<?php
+
+namespace {%controllerNamespace%};
+
+use app\common\controller\TenantBackend as Backend;
+
+/**
+ * {%tableComment%}
+ *
+ * @icon {%iconName%}
+ */
+class {%controllerName%} extends Backend
+{
+
+    /**
+     * {%modelName%}模型对象
+     * @var \{%modelNamespace%}\{%modelName%}
+     */
+    protected $model = null;
+
+    /**
+     * 固定按店铺归属隔离生成数据
+     * @var string
+     */
+    protected $dataLimitField = 'shop_id';
+
+    /**
+     * belongsTo 关联外键归属校验规则
+     */
+    protected $tenantBelongsToRules = {%tenantBelongsToRules%};
+
+    /**
+     * 关联筛选字段映射
+     */
+    protected $tenantRelationFilterMap = {%tenantRelationFilterMap%};
+
+    /**
+     * 初始化权限及模型表单选项。
+     *
+     * @return void
+     */
+    public function initialize(): void
+    {
+        parent::initialize();
+        $this->model = new \{%modelNamespace%}\{%modelName%};
+{%controllerAssignList%}
+    }
+
+{%controllerImport%}
+
+{%controllerIndex%}
+}

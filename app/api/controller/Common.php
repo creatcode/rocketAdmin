@@ -155,6 +155,8 @@ class Common extends Api
         //     'imageW'   => 35110,
         // ]), 'captcha');
 
-        return captcha($id ?: 1);
+        // 当前验证码组件的参数是配置组名，未指定时使用全局配置。
+        $group = is_scalar($id) ? (string) $id : '';
+        return captcha($group !== '' && is_array(config('captcha.' . $group)) ? $group : null);
     }
 }

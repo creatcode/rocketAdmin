@@ -49,12 +49,13 @@ class AdminAuth extends AuthService
                 $this->setError('Admin is forbidden');
                 return false;
             }
-            if (Config::get('rocket.login_failure_retry') && $admin->loginfailure >= 10 && time() - $admin->updatetime < 86400) {
+            $lastFailureTime = (int)$admin->getData('updatetime');
+            if (Config::get('rocket.login_failure_retry') && (int)$admin->loginfailure >= 10 && time() - $lastFailureTime < 86400) {
                 $this->setError('Please try again after 1 day');
                 return false;
             }
             if (!Password::verify($password, $admin->password, $admin->salt)) {
-                $admin->loginfailure = (time() - $admin->updatetime >= 86400 ? 0 : $admin->loginfailure) + 1;
+                $admin->loginfailure = (time() - $lastFailureTime >= 86400 ? 0 : (int)$admin->loginfailure) + 1;
                 $admin->save();
                 $this->setError('Password is incorrect');
                 return false;

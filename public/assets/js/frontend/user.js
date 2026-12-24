@@ -39,7 +39,8 @@ define(['jquery', 'bootstrap', 'frontend', 'form', 'template'], function ($, und
                             $("div.form-group[data-type]").addClass("hide");
                             $("div.form-group[data-type='" + type + "']").removeClass("hide");
                             $('#resetpwd-form').validator("setField", {
-                                captcha: rule.replace(/remote\((.*)\)/, "remote(" + $(this).data("check-url") + ", event=resetpwd, " + type + ":#" + type + ")")
+                                captcha: rule.replace(/length\(\d+\)/, "length(" + $(this).data("length") + ")")
+                                    .replace(/remote\((.*)\)/, "remote(" + $(this).data("check-url") + ", event=resetpwd, " + type + ":#" + type + ")")
                             });
                             $(".btn-captcha").data("url", $(this).data("send-url")).data("type", type);
                         });

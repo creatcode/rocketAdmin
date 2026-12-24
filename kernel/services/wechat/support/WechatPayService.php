@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace kernel\services\wechat\support;
 
 use Closure;
-use EasyWeChat\Kernel\Message;
-use EasyWeChat\Pay\Application;
 use think\Response;
 
 /**
@@ -14,7 +12,7 @@ use think\Response;
  */
 class WechatPayService
 {
-    protected Application $app;
+    protected WechatPayV3 $app;
 
     protected array $config;
 
@@ -22,23 +20,39 @@ class WechatPayService
 
     protected ?Closure $refundedHandler = null;
 
-    protected bool $serverRegistered = false;
-
     protected string $name;
 
     public function __construct(string $name = 'default')
     {
         $this->name = $name;
         $this->config = WechatConfig::pay($name);
-        $this->app = new Application($this->config);
+        $this->app = new WechatPayV3($this->config);
+    }
+
+    /** 校验微信支付路径中的单段业务标识，拒绝路径注入。 */
+    private function pathSegment(string $value): string
+    {
+        if (!preg_match('/^[A-Za-z0-9_-]+$/D', $value)) {
+            throw new \InvalidArgumentException('微信支付请求参数无效');
+        }
+        return $value;
+    }
+
+    /** 校验商户与路径后发送 V3 请求。 */
+    private function request(string $method, string $path, array $data = []): array
+    {
+        if (!ctype_digit($this->merchantId()) || !preg_match('~^/v3/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+$~D', $path)) {
+            throw new \InvalidArgumentException('微信支付商户或请求路径无效');
+        }
+        return $this->client()->request($method, $path, $data);
     }
 
     /**
-     * 获取 EasyWeChat 支付应用实例
+     * 获取微信支付 V3 客户端；锁定依赖 EasyWeChat 5 无 Pay\Application，返回兼容子集适配器
      *
-     * @return Application
+     * @return WechatPayV3
      */
-    public function app(): Application
+    public function app(): WechatPayV3
     {
         return $this->app;
     }
@@ -61,7 +75,7 @@ class WechatPayService
      */
     public function createJsapiOrder(array $order): array
     {
-        return $this->client()->postJson('/v3/pay/transactions/jsapi', $this->withNotifyUrl($order))->toArray(false);
+        return $this->request('POST', '/v3/pay/transactions/jsapi', $this->withNotifyUrl($order));
     }
 
     /**
@@ -72,10 +86,14 @@ class WechatPayService
      */
     public function createMiniAppOrder(array $order): array
     {
+        $order['appid'] ??= $this->miniAppId();
         $result = $this->createJsapiOrder($order);
         $prepayId = (string) ($result['prepay_id'] ?? '');
 
-        return $this->buildMiniAppConfig($prepayId);
+        if ($prepayId === '') {
+            throw new \RuntimeException('小程序下单未返回预支付标识');
+        }
+        return $this->buildMiniAppConfig($prepayId, $order['appid']);
     }
 
     /**
@@ -86,7 +104,7 @@ class WechatPayService
      */
     public function createNativeOrder(array $order): array
     {
-        return $this->client()->postJson('/v3/pay/transactions/native', $this->withNotifyUrl($order))->toArray(false);
+        return $this->request('POST', '/v3/pay/transactions/native', $this->withNotifyUrl($order));
     }
 
     /**
@@ -97,7 +115,7 @@ class WechatPayService
      */
     public function createH5Order(array $order): array
     {
-        return $this->client()->postJson('/v3/pay/transactions/h5', $this->withNotifyUrl($order))->toArray(false);
+        return $this->request('POST', '/v3/pay/transactions/h5', $this->withNotifyUrl($order));
     }
 
     /**
@@ -108,7 +126,7 @@ class WechatPayService
      */
     public function createAppOrder(array $order): array
     {
-        return $this->client()->postJson('/v3/pay/transactions/app', $this->withNotifyUrl($order))->toArray(false);
+        return $this->request('POST', '/v3/pay/transactions/app', $this->withNotifyUrl($order));
     }
 
     /**
@@ -119,9 +137,9 @@ class WechatPayService
      */
     public function queryOrderByOutTradeNo(string $outTradeNo): array
     {
-        return $this->client()->get('/v3/pay/transactions/out-trade-no/' . $outTradeNo, [
+        return $this->request('GET', '/v3/pay/transactions/out-trade-no/' . $this->pathSegment($outTradeNo), [
             'mchid' => $this->merchantId(),
-        ])->toArray(false);
+        ]);
     }
 
     /**
@@ -132,9 +150,9 @@ class WechatPayService
      */
     public function queryOrderByTransactionId(string $transactionId): array
     {
-        return $this->client()->get('/v3/pay/transactions/id/' . $transactionId, [
+        return $this->request('GET', '/v3/pay/transactions/id/' . $this->pathSegment($transactionId), [
             'mchid' => $this->merchantId(),
-        ])->toArray(false);
+        ]);
     }
 
     /**
@@ -145,9 +163,9 @@ class WechatPayService
      */
     public function closeOrder(string $outTradeNo): array
     {
-        return $this->client()->postJson('/v3/pay/transactions/out-trade-no/' . $outTradeNo . '/close', [
+        return $this->request('POST', '/v3/pay/transactions/out-trade-no/' . $this->pathSegment($outTradeNo) . '/close', [
             'mchid' => $this->merchantId(),
-        ])->toArray(false);
+        ]);
     }
 
     /**
@@ -162,7 +180,7 @@ class WechatPayService
             $refund['notify_url'] = $this->config['refund_notify_url'];
         }
 
-        return $this->client()->postJson('/v3/refund/domestic/refunds', $refund)->toArray(false);
+        return $this->request('POST', '/v3/refund/domestic/refunds', $refund);
     }
 
     /**
@@ -173,7 +191,7 @@ class WechatPayService
      */
     public function queryRefund(string $outRefundNo): array
     {
-        return $this->client()->get('/v3/refund/domestic/refunds/' . $outRefundNo)->toArray(false);
+        return $this->request('GET', '/v3/refund/domestic/refunds/' . $this->pathSegment($outRefundNo));
     }
 
     /**
@@ -185,7 +203,18 @@ class WechatPayService
      */
     public function buildBridgeConfig(string $prepayId, ?string $appId = null): array
     {
-        return $this->app->getUtils()->buildBridgeConfig($prepayId, $appId ?: $this->appId());
+        $appId = $appId ?: $this->appId();
+        if ($prepayId === '' || $appId === '') {
+            throw new \InvalidArgumentException('缺少应用或预支付标识');
+        }
+        $time = (string) time();
+        $nonce = bin2hex(random_bytes(16));
+        $package = 'prepay_id=' . $prepayId;
+        return [
+            'appId' => $appId, 'timeStamp' => $time, 'nonceStr' => $nonce,
+            'package' => $package, 'signType' => 'RSA',
+            'paySign' => $this->app->sign("$appId\n$time\n$nonce\n$package\n"),
+        ];
     }
 
     /**
@@ -197,7 +226,10 @@ class WechatPayService
      */
     public function buildSdkConfig(string $prepayId, ?string $appId = null): array
     {
-        return $this->app->getUtils()->buildSdkConfig($prepayId, $appId ?: $this->appId());
+        $params = $this->buildBridgeConfig($prepayId, $appId);
+        $params['timestamp'] = $params['timeStamp'];
+        unset($params['timeStamp']);
+        return $params;
     }
 
     /**
@@ -209,7 +241,7 @@ class WechatPayService
      */
     public function buildMiniAppConfig(string $prepayId, ?string $appId = null): array
     {
-        return $this->app->getUtils()->buildMiniAppConfig($prepayId, $appId ?: $this->miniAppId());
+        return $this->buildBridgeConfig($prepayId, $appId ?: $this->miniAppId());
     }
 
     /**
@@ -245,29 +277,37 @@ class WechatPayService
      */
     public function serve(): Response
     {
-        $server = $this->app->getServer();
+        return $this->handleNotification(\GuzzleHttp\Psr7\ServerRequest::fromGlobals());
+    }
 
-        if (!$this->serverRegistered) {
-            $server->handlePaid(function (Message $message) {
-                if ($this->paidHandler !== null) {
-                    return ($this->paidHandler)($message);
-                }
-
-                return null;
-            });
-
-            $server->handleRefunded(function (Message $message) {
-                if ($this->refundedHandler !== null) {
-                    return ($this->refundedHandler)($message);
-                }
-
-                return null;
-            });
-
-            $this->serverRegistered = true;
+    /** 验证并处理当前请求，允许独立测试原始签名报文。 */
+    protected function handleNotification(\Psr\Http\Message\ServerRequestInterface $request): Response
+    {
+        [$event, $message] = $this->app->notification($request);
+        if ($this->merchantId() === '' || (string) $message->mchid !== $this->merchantId()) {
+            throw new \RuntimeException('微信支付商户不匹配');
         }
-
-        return WechatResponse::toThink($server->serve());
+        $handler = null;
+        if ($event === 'TRANSACTION.SUCCESS' && $message->trade_state === 'SUCCESS') {
+            $handler = $this->paidHandler;
+        } elseif (in_array($event, ['REFUND.SUCCESS', 'REFUND.ABNORMAL', 'REFUND.CLOSED'], true)) {
+            $handler = $this->refundedHandler;
+        }
+        if (!$handler) {
+            throw new \RuntimeException('未注册对应的微信支付通知处理器');
+        }
+        // 业务回调负责按交易或退款标识幂等落库，失败时不得确认成功。
+        $result = $handler($message);
+        if ($result instanceof \Psr\Http\Message\ResponseInterface) {
+            return WechatResponse::toThink($result);
+        }
+        if ($result instanceof Response) {
+            return $result;
+        }
+        if ($result === false) {
+            throw new \RuntimeException('微信支付通知处理失败');
+        }
+        return response('', 204);
     }
 
     /**
@@ -278,10 +318,15 @@ class WechatPayService
      */
     protected function withNotifyUrl(array $order): array
     {
+        $order['mchid'] ??= $this->merchantId();
+        $order['appid'] ??= $this->appId();
         if (!isset($order['notify_url']) && !empty($this->config['notify_url'])) {
             $order['notify_url'] = $this->config['notify_url'];
         }
 
+        if ((string) $order['mchid'] !== $this->merchantId() || empty($order['appid']) || empty($order['notify_url'])) {
+            throw new \InvalidArgumentException('微信支付下单配置不完整或商户不匹配');
+        }
         return $order;
     }
 

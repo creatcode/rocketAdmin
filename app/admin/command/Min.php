@@ -13,7 +13,6 @@ use think\console\input\Option;
  */
 class Min extends Command
 {
-
     /**
      * 路径和文件名配置
      */
@@ -49,7 +48,7 @@ class Min extends Command
         $resource = $input->getOption('resource') ?: '';
         $optimize = $input->getOption('optimize') ?: 'none';
 
-        if (!$module || !in_array($module, ['frontend', 'backend', 'all'])) {
+        if (!$module || !in_array($module, ['frontend', 'backend', 'all'], true)) {
             throw new Exception('Please input correct module name');
         }
         if (!$resource || !in_array($resource, ['js', 'css', 'all'])) {
@@ -60,35 +59,19 @@ class Min extends Command
             throw new Exception('Please input correct optimize type');
         }
 
-        $moduleArr = $module == 'all' ? ['frontend', 'backend'] : [$module];
+        $moduleArr = $module === 'all' ? ['frontend', 'backend'] : [$module];
         $resourceArr = $resource == 'all' ? ['js', 'css'] : [$resource];
 
         $minPath = __DIR__ . DIRECTORY_SEPARATOR . 'Min' . DIRECTORY_SEPARATOR;
         $publicPath = app()->getRootPath() . 'public' . DIRECTORY_SEPARATOR;
         $tempFile = app()->getRuntimePath() . 'min' . DIRECTORY_SEPARATOR . uniqid('temp_', true) . '.js';
 
-        $nodeExec = '';
-
-        if (strpos(PHP_OS, 'WIN') !== false) {
-            // Winsows下请手动配置配置该值,一般将该值配置为 '"C:\Program Files\nodejs\node.exe"'，除非你的Node安装路径有变更
-            $nodeExec = 'C:\Program Files\nodejs\node.exe';
-            if (file_exists($nodeExec)) {
-                $nodeExec = '"' . $nodeExec . '"';
-            } else {
-                // 如果 '"C:\Program Files\nodejs\node.exe"' 不存在，可能是node安装路径有变更
-                // 但安装node会自动配置环境变量，直接执行 '"node.exe"' 提高第一次使用压缩打包的成功率
-                $nodeExec = '"node.exe"';
-            }
-        } else {
-            try {
-                $node_version = exec('node -v');
-                $nodeExec = 'node';
-                if (!$node_version) {
-                    throw new Exception("node environment not found!please install node first!");
-                }
-            } catch (Exception $e) {
-                throw new Exception($e->getMessage());
-            }
+        $nodeExec = 'node';
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $nodePath = 'C:\Program Files\nodejs\node.exe';
+            $nodeExec = is_file($nodePath) ? '"' . $nodePath . '"' : 'node.exe';
+        } elseif (!exec('node -v')) {
+            throw new Exception('node environment not found!please install node first!');
         }
 
         try {
@@ -126,7 +109,7 @@ class Min extends Command
                             throw new Exception("js config not found!");
                         }
                         $config = preg_replace("/(urlArgs|baseUrl):(.*)\n/", '', $matches[1]);
-                        $config = preg_replace("/('tableexport'):(.*)\,\n/", "'tableexport': 'empty:',\n", $config);
+                        $config = preg_replace("/'tableexport':\s*'[^']*'/", "'tableexport': 'empty:'", $config);
                         $data['config'] = $config;
                     }
                     // 生成压缩文件

@@ -1,0 +1,9 @@
+    /**
+     * 调用公共导入流程。
+     *
+     * @return void
+     */
+    public function import(): void
+    {
+        parent::import();
+    }

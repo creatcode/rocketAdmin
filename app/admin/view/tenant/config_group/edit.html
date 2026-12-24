@@ -1,0 +1,23 @@
+<form id="edit-form" class="form-horizontal form-ajax" role="form" data-toggle="validator" method="POST" action="">
+    {:token_field()}
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">分组标识:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-identifier" class="form-control" name="row[identifier]" type="text" maxlength="20" value="{$row.identifier|htmlentities}" data-rule="required;length(~20)">
+            <p class="help-block">修改分组标识时，使用该标识的配置项会同步更新。</p>
+        </div>
+    </div>
+    <div class="form-group">
+        <label class="control-label col-xs-12 col-sm-2">分组名称:</label>
+        <div class="col-xs-12 col-sm-8">
+            <input id="c-name" class="form-control" name="row[name]" type="text" maxlength="10" value="{$row.name|htmlentities}" data-rule="required;length(~10)">
+        </div>
+    </div>
+    <div class="form-group hidden layer-footer">
+        <label class="control-label col-xs-12 col-sm-2"></label>
+        <div class="col-xs-12 col-sm-8">
+            <button type="submit" class="btn btn-primary btn-embossed disabled">{:__('OK')}</button>
+            <button type="reset" class="btn btn-default btn-embossed">{:__('Reset')}</button>
+        </div>
+    </div>
+</form>

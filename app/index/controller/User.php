@@ -84,7 +84,9 @@ class User extends Frontend
                 } elseif ($captchaType == 'email') {
                     $captchaResult = Ems::check($email, $captcha, 'register', true);
                 } elseif ($captchaType == 'wechat') {
-                    $captchaResult = false;
+                    $captchaResult = !empty(get_addon_info('wechat')['state'])
+                        && is_callable([\addons\wechat\model\WechatCaptcha::class, 'check'])
+                        && \addons\wechat\model\WechatCaptcha::check($captcha, 'register');
                 } elseif ($captchaType == 'text') {
                     $captchaResult = \think\facade\Validate::is($captcha, 'captcha');
                 }

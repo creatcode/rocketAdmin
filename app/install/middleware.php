@@ -2,5 +2,5 @@
 
 return [
     app\common\middleware\CommonInit::class,
-    \think\middleware\LoadLangPack::class,
+    \app\common\middleware\LoadLangPack::class,
 ];
