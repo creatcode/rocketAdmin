@@ -69,7 +69,7 @@ class TenantUser extends Model
 
     public function getOriginData()
     {
-        return $this->origin;
+        return $this->getOrigin();
     }
 
     public static function onBeforeUpdate($row)

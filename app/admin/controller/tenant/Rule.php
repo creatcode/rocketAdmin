@@ -5,7 +5,7 @@ namespace app\admin\controller\tenant;
 use app\admin\model\TenantAuthRule;
 use app\common\controller\Backend;
 use think\facade\Cache;
-use think\facade\Db;
+use app\common\service\TenantPermissionService;
 use util\Tree;
 
 /**
@@ -23,6 +23,9 @@ class Rule extends Backend
     protected $rulelist = [];
     protected $multiFields = 'ismenu,status';
     protected $excludeFields = ['id', 'createtime', 'updatetime'];
+
+    /** 列表页独立令牌字段，避免弹窗表单刷新会话令牌导致删除失败 */
+    public const INDEX_TOKEN = '__token_tenant_rule_index__';
 
     /**
      * 初始化
@@ -63,6 +66,8 @@ class Rule extends Backend
         if ($this->request->isAjax()) {
             return json(['total' => count($this->rulelist), 'rows' => $this->rulelist]);
         }
+        //列表页渲染时生成独立令牌，AJAX数据请求不轮换以免页面令牌失效
+        $this->view->assign('indexToken', $this->rotateListToken(self::INDEX_TOKEN));
         return $this->view->fetch();
     }
 
@@ -155,9 +160,11 @@ class Rule extends Backend
      */
     public function del($ids = "")
     {
-        if (!$this->request->isPost()) {
+        //仅接受原始POST：isPost()可被 X-HTTP-Method-Override 或 _method 伪装绕过，method(true)取原始方法兜底
+        if (!$this->request->isPost() || $this->request->method(true) !== 'POST') {
             $this->error(__("Invalid parameters"));
         }
+        $this->checkListPostToken(self::INDEX_TOKEN);
         $ids = $ids ?: $this->request->post("ids");
         if ($ids) {
             $delIds = [];
@@ -165,16 +172,32 @@ class Rule extends Backend
                 $delIds = array_merge($delIds, Tree::instance()->getChildrenIds($id, true));
             }
             $delIds = array_unique($delIds);
-            if (Db::name('tenant_package_rule')->whereIn('rule_id', $delIds)->count()
-                || Db::name('tenant_rule_grant')->whereIn('rule_id', $delIds)->count()) {
-                $this->error('菜单仍被套餐或增值授权使用，请先解除关联');
+            try {
+                $count = TenantPermissionService::deleteUnusedRules($delIds);
+            } catch (\Throwable $e) {
+                $this->error($e->getMessage());
             }
-            $count = $delIds ? $this->model->where('id', 'in', $delIds)->delete() : 0;
             if ($count) {
                 Cache::delete('__tenant_menu__');
                 $this->success();
             }
         }
         $this->error();
+    }
+
+    /**
+     * 批量更新前校验列表页独立令牌，复用公共批量更新流程。
+     *
+     * @param mixed $ids 规则ID
+     * @return void
+     */
+    public function multi($ids = null)
+    {
+        //仅接受原始POST：isPost()可被方法伪装绕过，method(true)取原始方法兜底
+        if (!$this->request->isPost() || $this->request->method(true) !== 'POST') {
+            $this->error(__('Invalid parameters'));
+        }
+        $this->checkListPostToken(self::INDEX_TOKEN);
+        return parent::multi($ids);
     }
 }

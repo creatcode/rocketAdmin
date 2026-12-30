@@ -1,5 +1,77 @@
 define(['jquery', 'bootstrap', 'backend', 'form', 'table'], function ($, undefined, Backend, Form, Table) {
 
+    var indexTokenName = '__token_general_attachment_index__';
+
+    //页内三入口共用忙碌标记，避免并发重复提交
+    var submitting = false;
+
+    //读取响应头中的刷新令牌并同步到页面隐藏域
+    var refreshIndexToken = function (tokenInput, xhr) {
+        var response = xhr && xhr.responseJSON;
+        if (response && response.data && response.data.list_page_expired === true) {
+            tokenInput.val('');
+            Layer.alert(__('Please reload this page'));
+            return;
+        }
+        var token = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('__token__') : null;
+        if (token && tokenInput.length) {
+            tokenInput.val(token);
+        }
+    };
+
+    //携带独立令牌提交请求：发送前占位，响应刷新令牌后释放，同步异常同样恢复
+    var submitWithToken = function (tokenInput, url, data, onSuccess) {
+        if (submitting || !tokenInput.length || !tokenInput.val()) {
+            return false;
+        }
+        submitting = true;
+        data = $.extend({}, data);
+        data[indexTokenName] = tokenInput.val();
+        var settled = false;
+        // 响应先于界面回调处理，避免界面异常打断 jQuery 的 complete。
+        var finish = function (xhr) {
+            if (settled) {
+                return;
+            }
+            settled = true;
+            try {
+                refreshIndexToken(tokenInput, xhr);
+            } finally {
+                submitting = false;
+            }
+        };
+        try {
+            Fast.api.ajax({
+                url: url,
+                type: 'post',
+                data: data,
+                // 保留框架配置的 URL 修正及取消请求行为。
+                beforeSend: function (xhr, settings) {
+                    xhr.always(function (first, status, last) {
+                        finish(last && last.getResponseHeader ? last : first);
+                    });
+                    var prepare = $.ajaxSettings && $.ajaxSettings.beforeSend;
+                    if (prepare) {
+                        return prepare.call(this, xhr, settings);
+                    }
+                },
+                complete: finish
+            }, onSuccess);
+        } catch (e) {
+            submitting = false;
+            throw e;
+        }
+        return true;
+    };
+
+    //携带列表独立令牌提交删除请求，成功刷新表格并同步响应令牌
+    var deleteWithToken = function (tokenInput, ids, table) {
+        return submitWithToken(tokenInput, 'general.attachment/del', {action: 'del', ids: ids, params: ''}, function () {
+            table.trigger('uncheckbox');
+            table.bootstrapTable('refresh');
+        });
+    };
+
     var Controller = {
         index: function () {
             // 初始化表格参数配置
@@ -15,6 +87,7 @@ define(['jquery', 'bootstrap', 'backend', 'form', 'table'], function ($, undefin
             });
 
             var table = $("#table");
+            var indexTokenInput = $("input[name='" + indexTokenName + "']");
 
             // 初始化表格
             table.bootstrapTable({
@@ -55,7 +128,29 @@ define(['jquery', 'bootstrap', 'backend', 'form', 'table'], function ($, undefin
                             field: 'operate',
                             title: __('Operate'),
                             table: table,
-                            events: Table.api.events.operate,
+                            events: $.extend({}, Table.api.events.operate, {
+                                //单条删除提交独立令牌，避免触发共享的无令牌删除请求
+                                'click .btn-delone': function (e, value, row, index) {
+                                    e.stopPropagation();
+                                    e.preventDefault();
+                                    var options = table.bootstrapTable('getOptions');
+                                    var pk = options.pk || 'id';
+                                    var submitted = false;
+                                    Layer.confirm(
+                                        __('Are you sure you want to delete this item?'),
+                                        {icon: 3, title: __('Warning'), shadeClose: true, btn: [__('OK'), __('Cancel')]},
+                                        function (layerIndex) {
+                                            if (submitted) {
+                                                return;
+                                            }
+                                            if (deleteWithToken(indexTokenInput, String(row[pk]), table)) {
+                                                submitted = true;
+                                                Layer.close(layerIndex);
+                                            }
+                                        }
+                                    );
+                                }
+                            }),
                             formatter: Table.api.formatter.operate
                         }
                     ]
@@ -81,22 +176,44 @@ define(['jquery', 'bootstrap', 'backend', 'form', 'table'], function ($, undefin
             // 为表格绑定事件
             Table.api.bindevent(table);
 
+            // 批量删除直接绑定按钮并阻止冒泡，避免触发共享的无令牌删除请求
+            $('#toolbar .btn-del').off('click.attachmentDelete').on('click.attachmentDelete', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var ids = Table.api.selectedids(table);
+                var submitted = false;
+                Layer.confirm(
+                    __('Are you sure you want to delete the %s selected item?', ids.length),
+                    {icon: 3, title: __('Warning'), offset: 0, shadeClose: true, btn: [__('OK'), __('Cancel')]},
+                    function (layerIndex) {
+                        if (submitted) {
+                            return;
+                        }
+                        if (deleteWithToken(indexTokenInput, ids.join(','), table)) {
+                            submitted = true;
+                            Layer.close(layerIndex);
+                        }
+                    }
+                );
+            });
+
             // 附件归类
             $(document).on('click', '.btn-classify', function () {
                 var ids = Table.api.selectedids(table);
+                var submitted = false;
                 Layer.open({
                     title: __('Classify'),
                     content: Template("typetpl", {}),
                     btn: [__('OK')],
                     yes: function (index, layero) {
+                        if (submitted) {
+                            return;
+                        }
                         var category = $("select[name='category']", layero).val();
-                        Fast.api.ajax({
-                            url: "general.attachment/classify",
-                            type: "post",
-                            data: {category: category, ids: ids.join(',')},
-                        }, function () {
-                            table.bootstrapTable('refresh', {});
+                        submitWithToken(indexTokenInput, 'general.attachment/classify', {category: category, ids: ids.join(',')}, function () {
+                            submitted = true;
                             Layer.close(index);
+                            table.bootstrapTable('refresh', {});
                         });
                     },
                     success: function (layero, index) {

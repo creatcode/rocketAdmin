@@ -52,20 +52,19 @@ class Category extends Backend
             $search = $this->request->request("search");
             $type = $this->request->request("type");
 
-            //构造父类select列表选项数据
+            if (($search !== null && !is_scalar($search)) || ($type !== null && !is_scalar($type))) {
+                $this->error(__('Invalid parameters'));
+            }
+            $search = (string)$search;
+            $type = (string)$type;
             $list = [];
-
-            foreach ($this->categorylist as $k => $v) {
-                $typeMatched = $type == "all" || $type == null || $v['type'] == $type;
-                if ($search) {
-                    $nameMatched = stripos($v['name'], $search) !== false || stripos($v['nickname'], $search) !== false;
-                    if ($typeMatched && $nameMatched) {
-                        $list[] = $v;
-                    }
-                } else {
-                    if ($typeMatched) {
-                        $list[] = $v;
-                    }
+            foreach ($this->categorylist as $category) {
+                if ($type !== '' && $type !== 'all' && (string)$category['type'] !== $type) {
+                    continue;
+                }
+                if ($search === '' || stripos($category['name'], $search) !== false
+                    || stripos($category['nickname'] ?? '', $search) !== false) {
+                    $list[] = $category;
                 }
             }
 

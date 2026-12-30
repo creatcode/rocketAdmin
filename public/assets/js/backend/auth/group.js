@@ -79,55 +79,284 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'jstree'], function (
         },
         api: {
             bindevent: function () {
-                Form.api.bindevent($("form[role=form]"), null, null, function () {
-                    if ($("#treeview").length > 0) {
-                        var r = $("#treeview").jstree("get_all_checked");
-                        $("input[name='row[rules]']").val(r.join(','));
+                if (typeof Controller.api._disposeRoleTree === "function") {
+                    Controller.api._disposeRoleTree();
+                }
+                var $form = $("form[role=form]");
+                var state = {
+                    status: "idle",
+                    requestSeq: 0,
+                    readySeq: 0,
+                    activeXhr: null,
+                    loadedPid: null,
+                    treeInstance: null,
+                    disposed: false
+                };
+
+                // 获取当前权限树容器对应的 jsTree 实例
+                var getTreeInstance = function ($treeview) {
+                    if ($treeview.length === 0) {
+                        return null;
+                    }
+                    if ($.jstree && typeof $.jstree.reference === "function") {
+                        return $.jstree.reference($treeview) || null;
+                    }
+                    if (typeof $treeview.jstree === "function") {
+                        var instance = $treeview.jstree(true);
+                        return (instance && instance !== $treeview) ? instance : null;
+                    }
+                    return null;
+                };
+
+                // 同步提交按钮禁用状态，避免权限树未就绪时误提交
+                var setSubmitDisabled = function (disabled) {
+                    var isDisabled = !!disabled;
+                    $(".layer-footer [type=submit],.fixed-footer [type=submit],.normal-footer [type=submit]", $form)
+                        .prop("disabled", isDisabled)
+                        .toggleClass("disabled", isDisabled);
+                };
+
+                // 销毁已有权限树实例并清空容器内容
+                var destroyTree = function ($treeview) {
+                    if ($treeview.length === 0) {
+                        return;
+                    }
+                    $treeview.off("redraw.jstree ready.jstree.roletree");
+                    $treeview.jstree("destroy");
+                    $treeview.empty();
+                };
+
+                // 在权限树容器内展示加载中或加载失败重试提示
+                var renderTreeStatus = function ($treeview, type, message) {
+                    destroyTree($treeview);
+                    if ($treeview.length === 0) {
+                        return;
+                    }
+                    if (type === "loading") {
+                        $treeview.append($('<div class="text-muted roletree-status"></div>').text(message));
+                        return;
+                    }
+                    var $box = $('<div class="text-danger roletree-status"></div>');
+                    $box.append($('<span class="roletree-error-text"></span>').text(message));
+                    $box.append(' ');
+                    $box.append($('<a href="javascript:;" class="btn-roletree-retry"></a>').text(__('点击重试')));
+                    $treeview.append($box);
+                };
+
+                // 提取异步请求失败提示文本，兼容 jQuery jqXHR 与异常对象
+                var extractAjaxError = function (e, errorThrown) {
+                    if (e && e.responseJSON && e.responseJSON.msg) {
+                        return e.responseJSON.msg;
+                    }
+                    if (e && e.message) {
+                        return e.message;
+                    }
+                    if (errorThrown && typeof errorThrown === "string") {
+                        return errorThrown;
+                    }
+                    if (e && e.statusText && e.statusText !== "error") {
+                        return e.statusText;
+                    }
+                    return __('Operation failed');
+                };
+
+                // 清理未完成的权限树请求与事件绑定，防止弹窗关闭后旧回调写回
+                var dispose = function () {
+                    if (state.disposed) {
+                        return;
+                    }
+                    state.disposed = true;
+                    state.requestSeq++;
+                    state.readySeq = 0;
+                    state.treeInstance = null;
+                    if (state.activeXhr && typeof state.activeXhr.abort === "function") {
+                        state.activeXhr.abort();
+                    }
+                    state.activeXhr = null;
+                    $("#treeview").off("redraw.jstree ready.jstree.roletree");
+                    $(document).off(".roletree");
+                    if (typeof window !== "undefined") {
+                        $(window).off(".roletree");
+                    }
+                    $form.off(".roletree");
+                };
+
+                // 按当前上级角色异步加载权限树，仅接受最新请求与当次树就绪事件
+                var loadRoleTree = function ($select) {
+                    if (state.disposed || $select.length === 0) {
+                        return false;
+                    }
+                    var pid = $select.data("pid");
+                    var id = $select.data("id");
+                    var selectedPid = $select.val();
+                    if (typeof id !== "undefined" && id !== "" && selectedPid == id) {
+                        $("option[value='" + pid + "']", $select).prop("selected", true).change();
+                        Backend.api.toastr.error(__('Can not change the parent to self'));
+                        return false;
+                    }
+                    if (state.activeXhr && typeof state.activeXhr.abort === "function") {
+                        state.activeXhr.abort();
+                    }
+                    state.activeXhr = null;
+                    var currentSeq = ++state.requestSeq;
+                    var requestPid = selectedPid === null || typeof selectedPid === "undefined" ? "" : String(selectedPid);
+                    state.status = "loading";
+                    state.loadedPid = null;
+                    state.readySeq = 0;
+                    state.treeInstance = null;
+                    $("#checkall, #expandall").prop("checked", false);
+                    setSubmitDisabled(true);
+                    renderTreeStatus($("#treeview"), "loading", __('Loading') + '...');
+
+                    var xhr = $.ajax({
+                        url: "auth.group/roletree",
+                        type: 'post',
+                        dataType: 'json',
+                        data: {id: id, pid: selectedPid},
+                        success: function (ret) {
+                            if (state.disposed || currentSeq !== state.requestSeq) {
+                                return;
+                            }
+                            var $treeview = $("#treeview");
+                            if ($treeview.length === 0) {
+                                state.status = "error";
+                                state.loadedPid = null;
+                                state.readySeq = 0;
+                                state.treeInstance = null;
+                                setSubmitDisabled(true);
+                                return;
+                            }
+                            if (ret && ret.hasOwnProperty("code") && ret.code === 1 && ret.hasOwnProperty("data") && $.isArray(ret.data)) {
+                                destroyTree($treeview);
+                                var expectedInstance = null;
+                                $treeview.on("ready.jstree.roletree", function (e, eventData) {
+                                    if (state.disposed || currentSeq !== state.requestSeq) {
+                                        return;
+                                    }
+                                    var currentInstance = getTreeInstance($treeview);
+                                    if (expectedInstance && currentInstance && currentInstance !== expectedInstance) {
+                                        return;
+                                    }
+                                    if (eventData && eventData.instance && expectedInstance && eventData.instance !== expectedInstance) {
+                                        return;
+                                    }
+                                    var $pidSelect = $("select[name='row[pid]']", $form);
+                                    var currentPid = $pidSelect.length > 0 && $pidSelect.val() !== null && typeof $pidSelect.val() !== "undefined" ? String($pidSelect.val()) : "";
+                                    if ($pidSelect.length > 0 && currentPid !== requestPid) {
+                                        return;
+                                    }
+                                    $treeview.off("ready.jstree.roletree");
+                                    state.status = "ready";
+                                    state.loadedPid = requestPid;
+                                    state.readySeq = currentSeq;
+                                    state.treeInstance = (eventData && eventData.instance) || currentInstance || expectedInstance;
+                                    setSubmitDisabled(false);
+                                });
+                                Controller.api.rendertree(ret.data);
+                                expectedInstance = getTreeInstance($treeview);
+                                if (state.status === "ready" && state.readySeq === currentSeq && !state.treeInstance) {
+                                    state.treeInstance = expectedInstance;
+                                }
+                            } else {
+                                var msg = (ret && ret.msg) ? ret.msg : __('Operation failed');
+                                state.status = "error";
+                                state.loadedPid = null;
+                                state.readySeq = 0;
+                                state.treeInstance = null;
+                                renderTreeStatus($treeview, "error", msg);
+                                setSubmitDisabled(true);
+                                Backend.api.toastr.error(msg);
+                            }
+                        },
+                        error: function (e, textStatus, errorThrown) {
+                            if (state.disposed || currentSeq !== state.requestSeq || textStatus === "abort") {
+                                return;
+                            }
+                            var msg = extractAjaxError(e, errorThrown);
+                            state.status = "error";
+                            state.loadedPid = null;
+                            state.readySeq = 0;
+                            state.treeInstance = null;
+                            renderTreeStatus($("#treeview"), "error", msg);
+                            setSubmitDisabled(true);
+                            Backend.api.toastr.error(msg);
+                        },
+                        complete: function () {
+                            if (currentSeq === state.requestSeq) {
+                                state.activeXhr = null;
+                            }
+                        }
+                    });
+                    if (state.status === "loading" && currentSeq === state.requestSeq && !state.disposed) {
+                        state.activeXhr = xhr;
+                    }
+                    return true;
+                };
+
+                Controller.api._disposeRoleTree = dispose;
+
+                Form.api.bindevent($form, null, null, function () {
+                    var $treeview = $("#treeview");
+                    if ($treeview.length > 0) {
+                        var $pidSelect = $("select[name='row[pid]']", $form);
+                        var currentPid = $pidSelect.length > 0 && $pidSelect.val() !== null && typeof $pidSelect.val() !== "undefined" ? String($pidSelect.val()) : "";
+                        var currentInstance = getTreeInstance($treeview);
+                        var instanceMismatch = !!(state.treeInstance && currentInstance && currentInstance !== state.treeInstance);
+                        if (
+                            state.status !== "ready" ||
+                            state.readySeq !== state.requestSeq ||
+                            ($pidSelect.length > 0 && state.loadedPid !== currentPid) ||
+                            instanceMismatch
+                        ) {
+                            Backend.api.toastr.error(state.status === "loading" ? __('权限树正在加载中，请稍候再提交') : __('权限树加载失败，请重试后再提交'));
+                            return false;
+                        }
+                        var r = $treeview.jstree("get_all_checked");
+                        if (!$.isArray(r)) {
+                            Backend.api.toastr.error(__('权限树加载失败，请重试后再提交'));
+                            return false;
+                        }
+                        $("input[name='row[rules]']", $form).val(r.join(','));
                     }
                     return true;
                 });
                 //渲染权限节点树
                 //变更级别后需要重建节点树
-                $(document).on("change", "select[name='row[pid]']", function () {
-                    var pid = $(this).data("pid");
-                    var id = $(this).data("id");
-                    if ($(this).val() == id) {
-                        $("option[value='" + pid + "']", this).prop("selected", true).change();
-                        Backend.api.toastr.error(__('Can not change the parent to self'));
-                        return false;
+                $(document).off(".roletree");
+                $(document).on("change.roletree", "select[name='row[pid]']", function () {
+                    return loadRoleTree($(this));
+                });
+                $(document).on("click.roletree", "#treeview .btn-roletree-retry", function (e) {
+                    if (e && typeof e.preventDefault === "function") {
+                        e.preventDefault();
                     }
-                    $.ajax({
-                        url: "auth.group/roletree",
-                        type: 'post',
-                        dataType: 'json',
-                        data: {id: id, pid: $(this).val()},
-                        success: function (ret) {
-                            if (ret.hasOwnProperty("code")) {
-                                var data = ret.hasOwnProperty("data") && ret.data != "" ? ret.data : "";
-                                if (ret.code === 1) {
-                                    //销毁已有的节点树
-                                    $("#treeview").jstree("destroy");
-                                    Controller.api.rendertree(data);
-                                } else {
-                                    Backend.api.toastr.error(ret.msg);
-                                }
-                            }
-                        }, error: function (e) {
-                            Backend.api.toastr.error(e.message);
-                        }
-                    });
+                    var $pidSelect = $("select[name='row[pid]']", $form);
+                    if ($pidSelect.length > 0) {
+                        loadRoleTree($pidSelect);
+                    }
                 });
                 //全选和展开
-                $(document).on("click", "#checkall", function () {
+                $(document).on("click.roletree", "#checkall", function () {
+                    if (state.status !== "ready") {
+                        return;
+                    }
                     $("#treeview").jstree($(this).prop("checked") ? "check_all" : "uncheck_all");
                 });
-                $(document).on("click", "#expandall", function () {
+                $(document).on("click.roletree", "#expandall", function () {
+                    if (state.status !== "ready") {
+                        return;
+                    }
                     $("#treeview").jstree($(this).prop("checked") ? "open_all" : "close_all");
                 });
+                $form.off(".roletree").on("click.roletree", ".layer-close", dispose);
+                if (typeof window !== "undefined") {
+                    $(window).off(".roletree").on("beforeunload.roletree unload.roletree", dispose);
+                }
                 $("select[name='row[pid]']").trigger("change");
             },
             rendertree: function (content) {
                 $("#treeview")
+                    .off('redraw.jstree')
                     .on('redraw.jstree', function (e) {
                         $(".layer-footer").attr("domrefresh", Math.random());
                     })

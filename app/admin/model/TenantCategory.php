@@ -45,8 +45,17 @@ class TenantCategory extends Model
         ])->failException()->check($row->getData());
         $changed = $row->getChangedData();
         if (!empty($row['default_package_id']) && array_key_exists('default_package_id', $changed)
-            && !TenantPackage::where('id', $row['default_package_id'])->where('status', 'normal')->find()) {
+            && !TenantPackage::where('id', $row['default_package_id'])->where('status', 'normal')->lock(true)->find()) {
             throw new \think\Exception('请选择可用的默认套餐');
+        }
+    }
+
+    /** 删除事务内复核占用，避免并发开户引用失效类别。 */
+    protected static function onBeforeDelete(Model $row): void
+    {
+        if (!self::where('id', $row->id)->lock(true)->find()
+            || TenantShop::where('cate_id', $row->id)->lock(true)->find()) {
+            throw new \think\Exception('类别已被租户使用，请先调整租户类别');
         }
     }
 }

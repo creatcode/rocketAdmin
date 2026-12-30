@@ -2,6 +2,7 @@
 
 namespace app\api\controller;
 
+use app\api\library\UserVerify;
 use app\common\controller\Api;
 use app\common\model\User;
 
@@ -29,6 +30,9 @@ class Validate extends Api
     public function check_email_available()
     {
         $email = $this->request->post('email');
+        if (!UserVerify::isEmail($email)) {
+            $this->error(__('Email is incorrect'));
+        }
         $id = (int)$this->request->post('id');
         $count = User::where('email', '=', $email)->where('id', '<>', $id)->count();
         if ($count > 0) {
@@ -83,6 +87,9 @@ class Validate extends Api
     public function check_mobile_available()
     {
         $mobile = $this->request->post('mobile');
+        if (!UserVerify::isMobile($mobile)) {
+            $this->error(__('Mobile is incorrect'));
+        }
         $id = (int)$this->request->post('id');
         $count = User::where('mobile', '=', $mobile)->where('id', '<>', $id)->count();
         if ($count > 0) {
@@ -100,6 +107,9 @@ class Validate extends Api
     public function check_mobile_exist()
     {
         $mobile = $this->request->post('mobile');
+        if (!UserVerify::isMobile($mobile)) {
+            $this->error(__('Mobile is incorrect'));
+        }
         $count = User::where('mobile', '=', $mobile)->count();
         if (!$count) {
             $this->error(__('手机号不存在'));
@@ -116,6 +126,9 @@ class Validate extends Api
     public function check_email_exist()
     {
         $email = $this->request->post('email');
+        if (!UserVerify::isEmail($email)) {
+            $this->error(__('Email is incorrect'));
+        }
         $count = User::where('email', '=', $email)->count();
         if (!$count) {
             $this->error(__('邮箱不存在'));
@@ -134,10 +147,16 @@ class Validate extends Api
     public function check_sms_correct()
     {
         $mobile = $this->request->post('mobile');
+        if (!UserVerify::isMobile($mobile)) {
+            $this->error(__('Mobile is incorrect'));
+        }
         $captcha = $this->request->post('captcha');
-        $event = $this->request->post('event');
-        if ($event && !preg_match("/^[a-z0-9_\-]{3,30}$/i", $event)) {
-            $this->error(__('事件名称错误'));
+        if (!is_scalar($captcha) || (string)$captcha === '') {
+            $this->error(__('Captcha is incorrect'));
+        }
+        $event = $this->request->post('event', 'register');
+        if (!UserVerify::isEvent($event)) {
+            $this->error(__('Invalid event'));
         }
         if (!\app\common\library\Sms::check($mobile, $captcha, $event)) {
             $this->error(__('验证码不正确'));
@@ -156,10 +175,16 @@ class Validate extends Api
     public function check_ems_correct()
     {
         $email = $this->request->post('email');
+        if (!UserVerify::isEmail($email)) {
+            $this->error(__('Email is incorrect'));
+        }
         $captcha = $this->request->post('captcha');
-        $event = $this->request->post('event');
-        if ($event && !preg_match("/^[a-z0-9_\-]{3,30}$/i", $event)) {
-            $this->error(__('事件名称错误'));
+        if (!is_scalar($captcha) || (string)$captcha === '') {
+            $this->error(__('Captcha is incorrect'));
+        }
+        $event = $this->request->post('event', 'register');
+        if (!UserVerify::isEvent($event)) {
+            $this->error(__('Invalid event'));
         }
         if (!\app\common\library\Ems::check($email, $captcha, $event)) {
             $this->error(__('验证码不正确'));

@@ -1,5 +1,7 @@
 define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function ($, undefined, Backend, Table, Form, Template) {
 
+    var indexTokenName = '__token_command_index__';
+
     var Controller = {
         index: function () {
             // 初始化表格参数配置
@@ -15,6 +17,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
             });
 
             var table = $("#table");
+            var indexTokenInput = $("input[name='" + indexTokenName + "']");
 
             // 初始化表格
             table.bootstrapTable({
@@ -25,11 +28,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
                     [
                         {checkbox: true},
                         {field: 'id', title: __('Id')},
+                        {field: 'admin_id', title: __('执行管理员ID')},
                         {field: 'type', title: __('Type'), formatter: Table.api.formatter.search},
                         {field: 'type_text', title: __('Type')},
                         {
-                            field: 'command', title: __('Command'), renderDefault: false, formatter: function (value, row, index) {
-                                return '<input type="text" class="form-control" value="' + value + '">';
+                            field: 'command', title: __('Command'), renderDefault: false, formatter: function (value) {
+                                var input = $('<input type="text" class="form-control" readonly>');
+                                input.attr('value', value == null ? '' : String(value));
+                                return input.prop('outerHTML');
                             }
                         },
                         {
@@ -71,23 +77,15 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
                                     text: __('Execute again'),
                                     url: 'command/execute',
                                     icon: 'fa fa-repeat',
-                                    classname: 'btn btn-success btn-xs btn-execute btn-ajax',
-                                    success: function (data) {
-                                        Layer.alert("<textarea class='form-control' cols='60' rows='5'>" + data.result + "</textarea>", {
-                                            title: __("执行结果"),
-                                            shadeClose: true
-                                        });
-                                        table.bootstrapTable('refresh');
-                                        return false;
-                                    }
+                                    classname: 'btn btn-success btn-xs btn-reexecute'
                                 },
                                 {
-                                    name: 'execute',
+                                    name: 'detail',
                                     title: __('Detail'),
                                     text: __('Detail'),
                                     url: 'command/detail',
                                     icon: 'fa fa-list',
-                                    classname: 'btn btn-info btn-xs btn-execute btn-dialog'
+                                    classname: 'btn btn-info btn-xs btn-dialog'
                                 }
                             ],
                             table: table,
@@ -98,6 +96,75 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
                 ]
             });
 
+            // 列表再次执行使用独立令牌，响应后刷新令牌并防止重复操作
+            var reexecuteBusy = false; // 页面级忙碌状态，防止重复确认回调或跨按钮并发提交
+            // 重跑失败也要显示命令输出，其他请求错误交给通用提示处理。
+            var showResult = function (data, ret) {
+                if (!data || data.result == null) {
+                    return;
+                }
+                var message = ret && ret.code === 0 && ret.msg ? ret.msg + '\n\n' : '';
+                Layer.alert($('<textarea class="form-control" cols="60" rows="5" readonly></textarea>').text(message + data.result).prop('outerHTML'), {
+                    title: ret && ret.code === 0 ? __('Operation failed') : __("执行结果"),
+                    shadeClose: true
+                });
+                table.bootstrapTable('refresh');
+                return false;
+            };
+
+            $(document).off('click.commandReexecute', '.btn-reexecute').on('click.commandReexecute', '.btn-reexecute', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var that = this;
+                if (reexecuteBusy) {
+                    return false;
+                }
+                var url = $(that).attr('href');
+                if (!indexTokenInput.length || !indexTokenInput.val()) {
+                    return false;
+                }
+                // 请求可能在弹窗关闭动画结束前完成，每个确认框只处理一次。
+                var confirmed = false;
+                var row = $(this).closest('tr');
+                var command = row.find('input[readonly]').first().val() || '';
+                var message = __('Are you sure you want to execute this command again?');
+                if (/--(?:delete|force)=1(?:\s|$)/.test(command)) {
+                    message += '<br>' + __('请确认强制覆盖或删除的目标，此操作可能无法恢复') +
+                        $('<pre>').text(command).prop('outerHTML');
+                }
+                Layer.confirm(message, function (layerIndex) {
+                    if (confirmed) {
+                        return;
+                    }
+                    confirmed = true;
+                    Layer.close(layerIndex);
+                    if (reexecuteBusy) {
+                        return;
+                    }
+                    var data = {};
+                    data[indexTokenName] = indexTokenInput.val();
+                    reexecuteBusy = true;
+                    try {
+                        Fast.api.ajax({
+                            url: url,
+                            data: data,
+                            complete: function (xhr) {
+                                var token = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('__token__') : null;
+                                if (token) {
+                                    indexTokenInput.val(token);
+                                }
+                                reexecuteBusy = false;
+                            }
+                        }, showResult, showResult);
+                    } catch (err) {
+                        // 发送本身异常时立即释放页面忙碌状态
+                        reexecuteBusy = false;
+                        throw err;
+                    }
+                });
+                return false;
+            });
+
             // 为表格绑定事件
             Table.api.bindevent(table);
         },
@@ -105,14 +172,14 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
             require(['bootstrap-select', 'bootstrap-select-lang']);
             var mainfields = [];
             var relationfields = {};
-            var maintable = [];
+            var maintable = Config.relationTables || [];
             var relationtable = [];
             var relationmode = ["belongsto", "hasone"];
 
             var renderselect = function (select, data) {
                 var html = [];
                 for (var i = 0; i < data.length; i++) {
-                    html.push("<option value='" + data[i] + "'>" + data[i] + "</option>");
+                    html.push($('<option></option>').val(data[i]).text(data[i]).prop('outerHTML'));
                 }
                 $(select).html(html.join(""));
                 select.trigger("change");
@@ -122,9 +189,13 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
                 return select;
             };
 
-            $("select[name=table] option").each(function () {
-                maintable.push($(this).val());
-            });
+            var refreshFormToken = function (xhr) {
+                var token = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('__token__') : null;
+                if (token) {
+                    $("input[name='__token__']").val(token);
+                }
+            };
+
             $(document).on('change', "input[name='isrelation']", function () {
                 $("#relation-zone").toggleClass("hide", !$(this).prop("checked"));
             });
@@ -190,47 +261,69 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'template'], function
                     return false;
                 });
             });
-            $(document).on('click', ".btn-command", function () {
-                var form = $(this).closest("form");
-                var textarea = $("textarea[rel=command]", form);
-                textarea.val('');
+            // 固定预览时的业务参数，令牌轮换不改变预览内容。
+            var commandFields = function (form) {
+                return $.param($.grep(form.serializeArray(), function (field) {
+                    return field.name !== '__token__';
+                }));
+            };
+            // 强制覆盖或删除必须先核对本次预览，修改参数后重新预览。
+            $(document).on('click', '.btn-command, .btn-execute', function () {
+                var form = $(this).closest('form');
+                if (form.data('executing')) {
+                    return false;
+                }
+                var execute = $(this).hasClass('btn-execute');
+                var fields = commandFields(form);
+                var preview = form.data('impactPreview');
+                var result = $("textarea[rel=result]", form);
+                if (execute && form.find("input[name='force']:checked, input[name='delete']:checked").filter("[value='1']").length) {
+                    if (!preview || preview.fields !== fields) {
+                        result.val(__('请先点击生成命令行，核对当前参数和受影响文件或菜单'));
+                        return false;
+                    }
+                    if (!window.confirm(__('确认执行强制覆盖或删除？此操作可能无法恢复') + '\n' + preview.text)) {
+                        return false;
+                    }
+                }
+                form.removeData('impactPreview').data('executing', true);
+                result.val('');
+                if (!execute) {
+                    $("textarea[rel=command]", form).val('');
+                }
                 Fast.api.ajax({
-                    url: "command/command/action/command",
+                    url: execute ? 'command/command/action/execute' : 'command/command/action/command',
                     data: form.serialize(),
                     complete: function (xhr) {
-                        var token = xhr.getResponseHeader('__token__');
-                        if (token) {
-                            $("input[name='__token__']").val(token);
+                        refreshFormToken(xhr);
+                        form.data('executing', false);
+                    }
+                }, function (data) {
+                    if (!execute) {
+                        var impact = (data.impact || []).join('\n');
+                        $("textarea[rel=command]", form).val(data.command);
+                        result.val(impact);
+                        form.data('impactPreview', {fields: fields, text: data.command + '\n' + impact});
+                    } else {
+                        result.val(data.result || '');
+                        if (window.parent && window.parent.$) {
+                            window.parent.$('.toolbar .btn-refresh').trigger('click');
+                        }
+                        top.window.Fast.api.refreshmenu();
+                    }
+                    return false;
+                }, function (data) {
+                    if (data && data.result != null) {
+                        result.val(data.result);
+                        if (window.parent && window.parent.$) {
+                            window.parent.$('.toolbar .btn-refresh').trigger('click');
                         }
                     }
-                }, function (data, ret) {
-                    textarea.val(data.command);
-                    return false;
                 });
             });
-            $(document).on('click', ".btn-execute", function () {
-                var form = $(this).closest("form");
-                var textarea = $("textarea[rel=result]", form);
-                textarea.val('');
-                Fast.api.ajax({
-                    url: "command/command/action/execute",
-                    data: form.serialize(),
-                    complete: function (xhr) {
-                        var token = xhr.getResponseHeader('__token__');
-                        if (token) {
-                            $("input[name='__token__']").val(token);
-                        }
-                    }
-                }, function (data, ret) {
-                    textarea.val(data.result);
-                    window.parent.$(".toolbar .btn-refresh").trigger('click');
-                    top.window.Fast.api.refreshmenu();
-                    return false;
-                }, function () {
-                    window.parent.$(".toolbar .btn-refresh").trigger('click');
-                });
-            });
-            $("select[name='table']").trigger("change");
+            if ($("select[name='table']").val()) {
+                $("select[name='table']").trigger("change");
+            }
             Controller.api.bindevent();
         },
         edit: function () {

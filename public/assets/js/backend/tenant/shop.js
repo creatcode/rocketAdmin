@@ -2,18 +2,29 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
 
     var Controller = {
         index: function () {
-            // 表格删除使用页面隐藏令牌，并在响应后同步刷新，满足写操作 CSRF 校验。
-            var tokenName = '__token_tenant_shop_index__';
-            var tokenInput = $("input[name='" + tokenName + "']");
-            if (tokenInput.length && !Fast.api.__tenantTableTokenBound) {
+            // 列表删除与快捷代入使用各自独立令牌，并在响应后同步刷新，满足写操作 CSRF 校验。
+            var indexTokenName = '__token_tenant_shop_index__';
+            var directLoginTokenName = '__token_tenant_shop_directlogin__';
+            var indexTokenInput = $("input[name='" + indexTokenName + "']");
+            var directLoginTokenInput = $("input[name='" + directLoginTokenName + "']");
+            if (!Fast.api.__tenantTableTokenBound) {
                 Fast.api.__tenantTableTokenBound = true;
                 var originalAjax = Fast.api.ajax;
                 Fast.api.ajax = function (options, success, error) {
-                    if (options && typeof options === 'object' && options.data && typeof options.data === 'object'
-                        && (options.data.action === 'del' || options.data.action === 'multi')) {
-                        var data = $.extend({}, options.data);
-                        data[tokenName] = tokenInput.val();
-                        options = $.extend({}, options, {data: data});
+                    var data = options && typeof options === 'object' && options.data && typeof options.data === 'object' ? options.data : null;
+                    var tokenName = null;
+                    var tokenInput = null;
+                    if (data && (data.action === 'del' || data.action === 'multi')) {
+                        tokenName = indexTokenName;
+                        tokenInput = indexTokenInput;
+                    } else if (data && data.action === 'directlogin') {
+                        tokenName = directLoginTokenName;
+                        tokenInput = directLoginTokenInput;
+                    }
+                    if (tokenName && tokenInput && tokenInput.length) {
+                        var requestData = $.extend({}, data);
+                        requestData[tokenName] = tokenInput.val();
+                        options = $.extend({}, options, {data: requestData});
                         var originalComplete = options.complete;
                         options.complete = function (xhr) {
                             var token = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('__token__') : null;
@@ -66,7 +77,33 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                         field: 'operate',
                         title: __('Operate'),
                         table: table,
-                        events: Table.api.events.operate,
+                        events: $.extend({}, Table.api.events.operate, {
+                            'click .btn-directlogin': function (e, value, row, index) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (!directLoginTokenInput.length || !directLoginTokenInput.val()) {
+                                    return false;
+                                }
+                                // 同步打开新窗口避免被拦截，异步完成代入后在新窗口打开租户后台。
+                                var targetWindow = window.open('about:blank', '_blank');
+                                Fast.api.ajax({
+                                    url: Fast.api.fixurl('tenant.shop/directlogin'),
+                                    data: {action: 'directlogin', ids: row.id}
+                                }, function (data, ret) {
+                                    var targetUrl = data && data.url ? data.url : (ret && ret.url ? ret.url : '/tenant/index/index');
+                                    if (targetWindow && !targetWindow.closed) {
+                                        targetWindow.location.href = targetUrl;
+                                    } else {
+                                        window.open(targetUrl, '_blank');
+                                    }
+                                }, function () {
+                                    if (targetWindow && !targetWindow.closed) {
+                                        targetWindow.close();
+                                    }
+                                });
+                                return false;
+                            }
+                        }),
                         buttons: [
                             {name: 'detail', text: '详情', title: '租户详情', icon: 'fa fa-list-alt', classname: 'btn btn-xs btn-info btn-dialog', url: 'tenant.shop/detail'},
                             {name: 'service', text: '服务操作', title: '租户服务操作', icon: 'fa fa-cog', classname: 'btn btn-xs btn-primary btn-dialog', url: 'tenant.shop/service'},
@@ -86,7 +123,7 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                                 text: '快捷登录',
                                 title: '以主账号登录租户后台',
                                 icon: 'fa fa-sign-in',
-                                classname: 'btn btn-xs btn-success',
+                                classname: 'btn btn-xs btn-success btn-directlogin',
                                 url: 'tenant.shop/directlogin',
                                 extend: 'target="_blank"',
                                 visible: function (row) {

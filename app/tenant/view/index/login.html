@@ -693,7 +693,7 @@
                     <form action="" method="post" id="login-form">
                         <!--@AdminLoginFormBegin-->
                         <div id="errtips" class="hide"></div>
-                        {:token_field()}
+                        <input type="hidden" name="__token__" value="{$authToken}" />
 
                         <div class="form-group">
                             <span class="label-text">{:__('Username')}</span>

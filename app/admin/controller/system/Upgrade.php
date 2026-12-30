@@ -4,6 +4,7 @@ namespace app\admin\controller\system;
 
 use app\admin\service\UpgradeService;
 use app\common\controller\Backend;
+use app\common\middleware\SessionInit;
 use think\facade\Config;
 
 /**
@@ -11,6 +12,12 @@ use think\facade\Config;
  */
 class Upgrade extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = [
+        'index', 'logs', 'status', 'detail', 'backup', 'del',
+        'check', 'run', 'recover',
+    ];
+
     /**
      * 仅允许超级管理员使用升级页面和接口。
      *
@@ -80,7 +87,7 @@ class Upgrade extends Backend
     public function status()
     {
         try {
-            $result = (new UpgradeService())->progress(
+            $result = $this->createUpgradeService()->progress(
                 trim((string)$this->request->get('batch', '')),
                 trim((string)$this->request->get('after', ''))
             );
@@ -200,15 +207,25 @@ class Upgrade extends Backend
         if (!$this->request->isPost()) {
             $this->error(__('Invalid parameters'));
         }
-        $this->token();
+        $middleware = $this->request->middleware(SessionInit::class);
+        if ($middleware instanceof SessionInit) {
+            $this->refreshRunToken($middleware);
+        } else {
+            $this->token();
+        }
         if (!Config::get('rocket.upgrade.enabled', true)) {
             $this->error(__('The upgrade feature is disabled'));
         }
 
         try {
-            $service = new UpgradeService();
+            $service = $this->createUpgradeService();
             $previousBatch = $service->history()[0]['batch'] ?? '';
-            $result = $service->run(trim((string)$this->request->post('version', '')));
+            $version = trim((string)$this->request->post('version', ''));
+            $upgrade = static function () use ($service, $version) {
+                return $service->run($version);
+            };
+            // 同步升级期间释放会话锁，允许同会话轮询升级进度。
+            $result = $middleware instanceof SessionInit ? $middleware->suspendLock($upgrade) : $upgrade();
         } catch (\Throwable $e) {
             $batch = '';
             $message = $e->getMessage();
@@ -224,6 +241,26 @@ class Upgrade extends Backend
             $this->error($message, null, ['batch' => $batch]);
         }
         $this->success(__('Upgrade completed'), null, $result);
+    }
+
+    /** 校验并持久化刷新后的令牌，写入成功后才返回新令牌头。 */
+    private function refreshRunToken(SessionInit $sessionInit): void
+    {
+        $check = $this->request->checkToken('__token__', $this->request->param());
+        $token = $this->buildCsrfToken('__token__');
+        $sessionInit->persistSession();
+        if (!headers_sent()) {
+            header('__token__:' . $token);
+        }
+        if (false === $check) {
+            $this->error(__('Token verification error'), '', ['__token__' => $token]);
+        }
+    }
+
+    /** 创建升级服务实例，供请求和测试替换实现。 */
+    protected function createUpgradeService(): UpgradeService
+    {
+        return new UpgradeService();
     }
 
     /**

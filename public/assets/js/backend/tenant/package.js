@@ -1,4 +1,4 @@
-define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'jstree'], function ($, undefined, Backend, Table, Form, undefined) {
+define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'jstree', 'backend/tenant/listtoken'], function ($, undefined, Backend, Table, Form, undefined, ListToken) {
     $.jstree.core.prototype.get_all_checked = function (full) {
         var obj = this.get_selected(), i, j;
         for (i = 0, j = obj.length; i < j; i++) {
@@ -26,6 +26,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'jstree'], function (
                     multi_url: 'tenant.package/multi',
                 }
             });
+            // 列表删除/批量操作使用独立令牌：按本表 del/multi 地址注入POST体令牌并在响应后刷新
+            ListToken.bindTableToken('__token_tenant_package_index__');
 
             var table = $("#table");
             table.bootstrapTable({
@@ -54,40 +56,65 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'jstree'], function (
             Controller.api.bindevent();
         },
         api: {
+            // 只允许提交已完整渲染的套餐权限树。
             bindevent: function () {
-                Form.api.bindevent($("form[role=form]"), null, null, function () {
-                    if ($("#treeview").length > 0) {
-                        var rules = $("#treeview").jstree("get_all_checked");
-                        $("input[name='row[rules]']").val(rules.join(','));
+                var form = $("form[role=form]");
+                var tree = $("#treeview");
+                var controls = form.find("[type=submit], #checkall, #expandall, input[name='row[rules]']");
+                var ready = false;
+                var originalRules = null;
+                Form.api.bindevent(form, null, null, function () {
+                    var rules = ready && tree.jstree("get_all_checked");
+                    if (!$.isArray(rules)) {
+                        Backend.api.toastr.error(__('套餐权限未加载，请刷新后重试'));
+                        return false;
                     }
+                    var selected = rules.slice().sort().join(',');
+                    form.find("input[name='rules_unchanged']").val(selected === originalRules ? '1' : '0');
+                    form.find("input[name='row[rules]']").val(rules.join(','));
                     return true;
                 });
-                $(document).on("click", "#checkall", function () {
-                    $("#treeview").jstree($(this).prop("checked") ? "check_all" : "uncheck_all");
+                $("#checkall").on("click", function () {
+                    tree.jstree(this.checked ? "check_all" : "uncheck_all");
                 });
-                $(document).on("click", "#expandall", function () {
-                    $("#treeview").jstree($(this).prop("checked") ? "open_all" : "close_all");
+                $("#expandall").on("click", function () {
+                    tree.jstree(this.checked ? "open_all" : "close_all");
                 });
-                Controller.api.loadtree();
-            },
-            loadtree: function () {
-                $.ajax({
-                    url: "tenant.package/roletree",
-                    type: 'post',
-                    dataType: 'json',
-                    data: {id: $("#treeview").data("id") || 0},
-                    success: function (ret) {
-                        if (ret.code === 1) {
-                            Controller.api.rendertree(ret.data || []);
-                        } else {
-                            Backend.api.toastr.error(ret.msg);
+
+                // 接口异常时保留原表单并提供重试入口。
+                var failed = function (message) {
+                    tree.empty().append($("<span class='text-danger'></span>").text(message || __('Operation failed')))
+                        .append($("<button type='button' class='btn btn-link'></button>").text(__('点击重试')).one("click", load));
+                };
+                // jsTree 可能在 Worker 中解析数据，收到 JSON 时还不能提交。
+                var load = function () {
+                    controls.prop("disabled", true);
+                    tree.text(__('Loading') + '...');
+                    $.ajax({
+                        url: "tenant.package/roletree",
+                        type: 'post',
+                        dataType: 'json',
+                        data: {id: tree.data("id") || 0},
+                        success: function (ret) {
+                            if (!ret || ret.code !== 1 || !$.isArray(ret.data)) {
+                                failed(ret && ret.msg);
+                                return;
+                            }
+                            tree.empty().one('ready.jstree', function () {
+                                originalRules = tree.jstree("get_all_checked").slice().sort().join(',');
+                                ready = true;
+                                controls.prop("disabled", false).removeClass("disabled");
+                            });
+                            Controller.api.rendertree(ret.data);
+                        },
+                        error: function (xhr) {
+                            failed(xhr.responseJSON && xhr.responseJSON.msg);
                         }
-                    },
-                    error: function (e) {
-                        Backend.api.toastr.error(e.message);
-                    }
-                });
+                    });
+                };
+                load();
             },
+            // 渲染套餐权限树。
             rendertree: function (content) {
                 $("#treeview")
                     .on('redraw.jstree', function () {

@@ -2,6 +2,7 @@
 
 namespace app\common\service;
 
+use app\admin\model\TenantAuthRule;
 use think\facade\Db;
 
 /**
@@ -15,6 +16,36 @@ class TenantPermissionService
 
     protected static $tableExistsCache = [];
     protected static $tableFieldCache = [];
+
+    /** 锁定待删菜单并检查套餐和增值授权，后台和命令行共用。 */
+    public static function deleteUnusedRules(array $ids): int
+    {
+        $ids = array_unique($ids);
+        if (!$ids) {
+            return 0;
+        }
+        Db::startTrans();
+        try {
+            $model = new TenantAuthRule();
+            $found = $model->where('id', 'in', $ids)->lock(true)->column('id');
+            if (count($found) !== count($ids)) {
+                throw new \RuntimeException('菜单已变化，请刷新后重试');
+            }
+            if (Db::name('tenant_package_rule')->whereIn('rule_id', $ids)->count()
+                || Db::name('tenant_rule_grant')->whereIn('rule_id', $ids)->count()) {
+                throw new \RuntimeException('菜单仍被套餐或增值授权使用，请先解除关联');
+            }
+            $count = $model->where('id', 'in', $ids)->delete();
+            if ($count !== count($ids)) {
+                throw new \RuntimeException('菜单删除失败');
+            }
+            Db::commit();
+            return $count;
+        } catch (\Throwable $e) {
+            Db::rollback();
+            throw $e;
+        }
+    }
 
     /**
      * 返回当前租户的实际用量及套餐上限；缺失套餐时上限为 null。

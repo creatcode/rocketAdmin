@@ -14,8 +14,12 @@ class Ems extends Api
     protected $noNeedLogin = '*';
     protected $noNeedRight = '*';
 
+    /** 只在启用图形验证码时为发送接口启动会话。 */
     public function initialize()
     {
+        if (config('rocket.user_api_captcha')) {
+            $this->middleware[\app\common\middleware\SessionInit::class] = ['only' => ['send']];
+        }
         parent::initialize();
     }
 
@@ -29,8 +33,7 @@ class Ems extends Api
     public function send()
     {
         $email = $this->request->post("email");
-        $event = $this->request->post("event");
-        $event = $event ?: 'register';
+        $event = $this->request->post('event', 'register');
         $captcha = $this->request->post("captcha");
 
         if (!UserVerify::isEmail($email)) {
@@ -43,11 +46,11 @@ class Ems extends Api
         //发送前验证码
         if (config('rocket.user_api_captcha')) {
 
-            if (!preg_match("/^[a-z0-9]{4,6}\$/i", $captcha)) {
+            if (!is_scalar($captcha) || !preg_match("/^[a-z0-9]{4,6}\$/i", $captcha)) {
                 $this->error(__('验证码格式错误'));
             }
 
-            if (!\think\facade\Validate::is($captcha, 'captcha')) {
+            if (!captcha_check((string)$captcha)) {
                 $this->error("验证码不正确");
             }
         }
@@ -84,8 +87,7 @@ class Ems extends Api
     public function check()
     {
         $email = $this->request->post("email");
-        $event = $this->request->post("event");
-        $event = $event ?: 'register';
+        $event = $this->request->post('event', 'register');
         $captcha = $this->request->post("captcha");
 
         if (!UserVerify::isEmail($email)) {
@@ -95,7 +97,7 @@ class Ems extends Api
             $this->error(__('事件名称错误'));
         }
 
-        if (!preg_match("/^[a-z0-9]{4,6}\$/i", $captcha)) {
+        if (!is_scalar($captcha) || !preg_match("/^[a-z0-9]{4,6}\$/i", $captcha)) {
             $this->error(__('验证码格式错误'));
         }
 

@@ -15,6 +15,9 @@ use think\facade\Db;
  */
 class Config extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'add', 'edit', 'del'];
+
     /**
      * @var TenantConfigModel
      */

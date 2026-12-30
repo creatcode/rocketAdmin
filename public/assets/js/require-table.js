@@ -475,14 +475,17 @@ define(['jquery', 'bootstrap', 'moment', 'moment/locale/zh-cn', 'bootstrap-table
                 });
                 //全部还原
                 $(document).on('click', Table.config.restoreallbtn, function () {
-                    var that = this;
-                    var url = $(that).data("url") ? $(that).data("url") : $(that).attr("href");
-                    Fast.api.ajax(url, function () {
-                        Layer.closeAll();
-                        table.trigger("uncheckbox");
-                        table.bootstrapTable('refresh');
-                    }, function () {
-                        Layer.closeAll();
+                    var url = $(this).data("url") || $(this).attr("href");
+                    Layer.confirm(__('确定还原当前权限范围内的全部回收站记录？'), function (index) {
+                        Layer.close(index);
+                        Fast.api.ajax({
+                            url: url,
+                            type: 'POST',
+                            data: {restore_all: '1'}
+                        }, function () {
+                            table.trigger("uncheckbox");
+                            table.bootstrapTable('refresh');
+                        });
                     });
                     return false;
                 });

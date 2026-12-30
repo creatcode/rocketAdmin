@@ -11,7 +11,6 @@ use app\common\service\TenantPermissionService;
 use app\tenant\library\AdminAuth as TenantAdminAuth;
 use app\tenant\validate\TenantAdmin as TenantAdminValidate;
 use think\facade\Db;
-use think\facade\Cookie;
 use think\facade\Session;
 use think\facade\Validate;
 use app\common\library\Password;
@@ -25,6 +24,9 @@ use util\Random;
  */
 class Shop extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'detail', 'service', 'add', 'edit', 'exam', 'del', 'directlogin'];
+
     /**
      * @var app\admin\model\TenantShop 租户店铺模型
      */
@@ -35,6 +37,9 @@ class Shop extends Backend
 
     /** 列表页独立令牌字段，避免弹窗表单刷新会话令牌导致删除失败 */
     public const INDEX_TOKEN = '__token_tenant_shop_index__';
+
+    /** 快捷代入租户的独立 CSRF 令牌字段，与列表及弹窗表单令牌隔离 */
+    public const DIRECTLOGIN_TOKEN = '__token_tenant_shop_directlogin__';
 
     /**
      * 初始化
@@ -98,6 +103,9 @@ class Shop extends Backend
             return json(['total' => $total, 'rows' => $list]);
         }
 
+        // 列表页渲染时由固定常量名生成删除与快捷代入两个独立随机令牌，不接受请求指定键
+        $this->view->assign('indexToken', $this->buildCsrfToken(self::INDEX_TOKEN));
+        $this->view->assign('directloginToken', $this->buildCsrfToken(self::DIRECTLOGIN_TOKEN));
         return $this->view->fetch();
     }
 
@@ -468,22 +476,30 @@ class Shop extends Backend
     }
 
     /**
-     * 总后台免密进入租户后台
+     * 总后台免密进入租户后台，必须原始 POST 并校验独立 CSRF 令牌
      */
     public function directlogin($ids = null)
     {
+        if ($this->request->method(true) !== 'POST' || $this->request->method() !== 'POST') {
+            $this->error(__('Invalid parameters'));
+        }
         if (!$this->auth->check('tenant.shop/directlogin')) {
             $this->error(__('You have no permission'));
         }
+        $this->tokenNamed(self::DIRECTLOGIN_TOKEN);
 
-        $ids = $ids ?: $this->request->param('ids');
-        $shop = $this->model->find($ids);
+        $rawIds = $ids === null || $ids === '' ? $this->request->param('ids') : $ids;
+        $shopId = $this->normalizeShopId($rawIds);
+        if ($shopId <= 0) {
+            $this->error(__('Invalid parameters'));
+        }
+        $shop = $this->model->find($shopId);
         if (!$shop) {
             $this->error(__('No Results were found'));
         }
 
         $tenantAdmin = Db::name('tenant')
-            ->where('shop_id', (int)$shop['id'])
+            ->where('shop_id', $shopId)
             ->where('is_main', 1)
             ->order('id', 'asc')
             ->find();
@@ -494,38 +510,30 @@ class Shop extends Backend
             $this->error('租户主账号已禁用');
         }
 
+        // 代入会话使用独立令牌与当前IP，仅写入会话，不改写主账号登录状态和保持登录凭据。
         $now = time();
         $tenantAdmin['loginfailure'] = 0;
         $tenantAdmin['logintime'] = $now;
         $tenantAdmin['loginip'] = $this->request->ip();
         $tenantAdmin['token'] = Random::uuid();
 
-        $updated = Db::name('tenant')->where('id', (int)$tenantAdmin['id'])->where('shop_id', (int)$shop['id'])->where('is_main', 1)->update([
-            'loginfailure' => $tenantAdmin['loginfailure'],
-            'logintime'    => $tenantAdmin['logintime'],
-            'loginip'      => $tenantAdmin['loginip'],
-            'token'        => $tenantAdmin['token'],
-        ]);
-        if (!$updated) {
-            $this->error('主账号登录状态更新失败');
-        }
-
         $tenantAuth = new TenantAdminAuth();
         Session::delete('tenant');
-        Cookie::delete('tenant_keeplogin');
+        Session::regenerate(true);
         Session::set('tenant', $tenantAdmin);
         Session::set('tenant.safecode', $tenantAuth->getEncryptSafecode($tenantAdmin));
         Session::set('tenant.from_admin', [
-            'admin_id'       => $this->auth->id,
-            'admin_username' => $this->auth->username,
-            'shop_id'        => (int)$shop['id'],
-            'shop_name'      => $shop['name'] ?? '',
+            'admin_id'       => (int)$this->auth->id,
+            'admin_username' => (string)$this->auth->username,
+            'shop_id'        => $shopId,
+            'shop_name'      => (string)($shop['name'] ?? ''),
             'time'           => $now,
         ]);
+        Session::set(TenantAdminAuth::AUTOLOGIN_BLOCKED_SESSION_KEY, 1);
 
         AdminLog::setTitle('总后台进入租户后台');
         AdminLog::setContent([
-            'shop_id'         => (int)$shop['id'],
+            'shop_id'         => $shopId,
             'shop_name'       => $shop['name'] ?? '',
             'shop_status'     => $shop['status'] ?? '',
             'tenant_admin_id' => (int)$tenantAdmin['id'],
@@ -533,6 +541,31 @@ class Shop extends Backend
         ]);
         AdminLog::record();
 
-        $this->redirect('/tenant/index/index');
+        $url = '/tenant/index/index';
+        if ($this->request->isAjax()) {
+            $this->success('', $url, ['url' => $url]);
+        }
+        $this->redirect($url);
+    }
+
+    /**
+     * 严格校验单个数据库范围内的正整数租户 ID，不接受宽松类型转换。
+     *
+     * @param mixed $value 原始租户 ID
+     * @return int 合法 ID，无效时返回 0
+     */
+    protected function normalizeShopId($value): int
+    {
+        if (is_int($value)) {
+            return $value >= 1 && $value <= 2147483647 ? $value : 0;
+        }
+        if (!is_string($value) || !preg_match('/^[1-9][0-9]{0,9}$/D', $value)) {
+            return 0;
+        }
+        $max = '2147483647';
+        if (strlen($value) > strlen($max) || (strlen($value) === strlen($max) && strcmp($value, $max) > 0)) {
+            return 0;
+        }
+        return (int)$value;
     }
 }

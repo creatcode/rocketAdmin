@@ -31,25 +31,54 @@ class User extends UserModel
         $row->salt = '';
     }
 
+    /** 会员表使用无符号 INT，拒绝隐式类型转换和溢出。 */
+    public static function validMemberId($id): bool
+    {
+        return (is_int($id) || is_string($id)) && preg_match('/^[1-9][0-9]{0,9}$/D', (string)$id)
+            && $id <= 4294967295 && (string)(int)$id === (string)$id;
+    }
+
+    /**
+     * 更新会员时处理密码哈希与令牌撤销，清理失败则中止保存交由事务回滚。
+     */
     public static function onBeforeUpdate($row)
     {
         $changed = $row->getChangedData();
         $origin = $row->getOrigin();
 
+        // 令牌、余额及积分日志必须归属同一条已持久化的会员记录。
+        $userId = $origin['id'] ?? null;
+        if (array_intersect_key($changed, array_flip(['id', 'status', 'password', 'money', 'score']))) {
+            $currentId = $row->id;
+            if (!self::validMemberId($userId) || !self::validMemberId($currentId) || (string)$currentId !== (string)$userId) {
+                throw new \RuntimeException('会员ID无效，无法清理令牌');
+            }
+        }
+
+        $clearToken = false;
         //如果有修改密码
         if (isset($changed['password'])) {
             if ($changed['password']) {
                 $row->password = Password::hash($changed['password']);
                 $row->salt = '';
-                Token::clear($row->id);
+                $clearToken = true;
+            } elseif (is_array($origin) && array_key_exists('password', $origin)) {
+                // 恢复原密码值，避免空白密码写入并保持普通编辑不触发令牌清理。
+                $row->password = $origin['password'];
             } else {
                 unset($row->password);
             }
         }
 
-        // 会员被禁用时立即清理所有登录Token，避免旧Token继续占用有效会话
-        if (isset($changed['status']) && $changed['status'] !== 'normal') {
-            Token::clear($row->id);
+        // 状态变化时撤销登录令牌，确保停用后重新启用时旧令牌不会恢复有效。
+        if (array_key_exists('status', $changed)) {
+            $clearToken = true;
+        }
+
+        if ($clearToken) {
+            if (!Token::clear((int)$userId)) {
+                throw new \RuntimeException('会员令牌清理失败');
+            }
         }
 
         if (isset($changed['money'])) {

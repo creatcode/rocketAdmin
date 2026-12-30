@@ -161,7 +161,11 @@
                     }
                 }
             }
-            sessionStorage.setItem("addtabs", $(this).prop('outerHTML'));
+            try {
+                sessionStorage.setItem("addtabs", $(this).prop('outerHTML'));
+            } catch (e) {
+                // 存储不可用时跳过记忆，继续激活选项卡。
+            }
             //激活TAB
             tabitem.addClass('active');
             conitem.addClass("active");

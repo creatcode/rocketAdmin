@@ -188,7 +188,7 @@
                 <form action="" method="post" id="login-form">
                     <!--@AdminLoginFormBegin-->
                     <div id="errtips" class="hide"></div>
-                    {:token_field()}
+                    <input type="hidden" name="__token__" value="{$authToken}" />
 
                     <div class="form-item animate-item stagger-2">
                         <label>{:__('Username')}</label>

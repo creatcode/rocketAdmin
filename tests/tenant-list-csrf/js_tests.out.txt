@@ -1,0 +1,136 @@
+=== 租户列表 CSRF 前端模拟验证（真实发布表格模块） ===
+[PASS] category: 模块真实加载并暴露 index()
+[PASS] category: 真实 init 后 defaults.extend 携带本表 del_url/multi_url
+[PASS] category: 批量正常（action=undefined）走本表 multi_url
+[PASS] category: 批量正常（action=undefined）POST体注入本表命名令牌
+[PASS] category: 批量正常保留 ids/params 原参数
+[PASS] category: 批量隐藏（action=undefined）走 multi_url 并注入令牌
+[PASS] category: 菜单开关（空action）走本表 multi_url
+[PASS] category: 菜单开关（空action）POST体注入本表命名令牌
+[PASS] category: 菜单开关保留 params 原参数
+[PASS] category: 成功响应后令牌已从 __token__ 头刷新
+[PASS] category: 成功回调保留（表格刷新被触发）
+[PASS] category: 单条删除走本表 del_url
+[PASS] category: 单条删除注入刷新后的令牌
+[PASS] category: 失败轮换后令牌仍被刷新（可恢复重试）
+[PASS] category: 失败时表格不刷新（错误回调保留）
+[PASS] category: 批量删除走 del_url 并注入最新令牌
+[PASS] category: 批量删除成功后令牌刷新且表格刷新
+[PASS] category: HTTP级失败响应也回写新令牌
+[PASS] category: 排序请求（weigh）不注入令牌
+[PASS] category: 排序响应不回写令牌
+[PASS] category: 列表AJAX请求不注入令牌
+[PASS] category: 列表AJAX响应不回写令牌
+[PASS] category: 外域同名路径不注入令牌
+[PASS] category: 其他表 del 地址不注入本页令牌
+[PASS] category: 其他表响应不回写本页令牌
+[PASS] category: data-url 指向 multi_url 时按URL注入（不凭action）
+[PASS] category: 带模块前缀的本表地址同样注入令牌
+[PASS] category: 重复绑定返回 false
+[PASS] category: 重复绑定后令牌仍只注入一次
+[PASS] category: 字符串 options 正常进入请求管线
+[PASS] category: 字符串 options 的非本表地址不回写令牌
+[PASS] category: 请求返回 jqXHR 形态对象（回调能力保留）
+[PASS] rule: 模块真实加载并暴露 index()
+[PASS] rule: 真实 init 后 defaults.extend 携带本表 del_url/multi_url
+[PASS] rule: 批量正常（action=undefined）走本表 multi_url
+[PASS] rule: 批量正常（action=undefined）POST体注入本表命名令牌
+[PASS] rule: 批量正常保留 ids/params 原参数
+[PASS] rule: 批量隐藏（action=undefined）走 multi_url 并注入令牌
+[PASS] rule: 菜单开关（空action）走本表 multi_url
+[PASS] rule: 菜单开关（空action）POST体注入本表命名令牌
+[PASS] rule: 菜单开关保留 params 原参数
+[PASS] rule: 成功响应后令牌已从 __token__ 头刷新
+[PASS] rule: 成功回调保留（表格刷新被触发）
+[PASS] rule: 单条删除走本表 del_url
+[PASS] rule: 单条删除注入刷新后的令牌
+[PASS] rule: 失败轮换后令牌仍被刷新（可恢复重试）
+[PASS] rule: 失败时表格不刷新（错误回调保留）
+[PASS] rule: 批量删除走 del_url 并注入最新令牌
+[PASS] rule: 批量删除成功后令牌刷新且表格刷新
+[PASS] rule: HTTP级失败响应也回写新令牌
+[PASS] rule: 排序请求（weigh）不注入令牌
+[PASS] rule: 排序响应不回写令牌
+[PASS] rule: 列表AJAX请求不注入令牌
+[PASS] rule: 列表AJAX响应不回写令牌
+[PASS] rule: 外域同名路径不注入令牌
+[PASS] rule: 其他表 del 地址不注入本页令牌
+[PASS] rule: 其他表响应不回写本页令牌
+[PASS] rule: data-url 指向 multi_url 时按URL注入（不凭action）
+[PASS] rule: 带模块前缀的本表地址同样注入令牌
+[PASS] rule: 重复绑定返回 false
+[PASS] rule: 重复绑定后令牌仍只注入一次
+[PASS] rule: 字符串 options 正常进入请求管线
+[PASS] rule: 字符串 options 的非本表地址不回写令牌
+[PASS] rule: 请求返回 jqXHR 形态对象（回调能力保留）
+[PASS] package: 模块真实加载并暴露 index()
+[PASS] package: 真实 init 后 defaults.extend 携带本表 del_url/multi_url
+[PASS] package: 批量正常（action=undefined）走本表 multi_url
+[PASS] package: 批量正常（action=undefined）POST体注入本表命名令牌
+[PASS] package: 批量正常保留 ids/params 原参数
+[PASS] package: 批量隐藏（action=undefined）走 multi_url 并注入令牌
+[PASS] package: 菜单开关（空action）走本表 multi_url
+[PASS] package: 菜单开关（空action）POST体注入本表命名令牌
+[PASS] package: 菜单开关保留 params 原参数
+[PASS] package: 成功响应后令牌已从 __token__ 头刷新
+[PASS] package: 成功回调保留（表格刷新被触发）
+[PASS] package: 单条删除走本表 del_url
+[PASS] package: 单条删除注入刷新后的令牌
+[PASS] package: 失败轮换后令牌仍被刷新（可恢复重试）
+[PASS] package: 失败时表格不刷新（错误回调保留）
+[PASS] package: 批量删除走 del_url 并注入最新令牌
+[PASS] package: 批量删除成功后令牌刷新且表格刷新
+[PASS] package: HTTP级失败响应也回写新令牌
+[PASS] package: 排序请求（weigh）不注入令牌
+[PASS] package: 排序响应不回写令牌
+[PASS] package: 列表AJAX请求不注入令牌
+[PASS] package: 列表AJAX响应不回写令牌
+[PASS] package: 外域同名路径不注入令牌
+[PASS] package: 其他表 del 地址不注入本页令牌
+[PASS] package: 其他表响应不回写本页令牌
+[PASS] package: data-url 指向 multi_url 时按URL注入（不凭action）
+[PASS] package: 带模块前缀的本表地址同样注入令牌
+[PASS] package: 重复绑定返回 false
+[PASS] package: 重复绑定后令牌仍只注入一次
+[PASS] package: 字符串 options 正常进入请求管线
+[PASS] package: 字符串 options 的非本表地址不回写令牌
+[PASS] package: 请求返回 jqXHR 形态对象（回调能力保留）
+[PASS] grant: 模块真实加载并暴露 index()
+[PASS] grant: 真实 init 后 defaults.extend 携带本表 del_url/multi_url
+[PASS] grant: 批量正常（action=undefined）走本表 multi_url
+[PASS] grant: 批量正常（action=undefined）POST体注入本表命名令牌
+[PASS] grant: 批量正常保留 ids/params 原参数
+[PASS] grant: 批量隐藏（action=undefined）走 multi_url 并注入令牌
+[PASS] grant: 菜单开关（空action）走本表 multi_url
+[PASS] grant: 菜单开关（空action）POST体注入本表命名令牌
+[PASS] grant: 菜单开关保留 params 原参数
+[PASS] grant: 成功响应后令牌已从 __token__ 头刷新
+[PASS] grant: 成功回调保留（表格刷新被触发）
+[PASS] grant: 单条删除走本表 del_url
+[PASS] grant: 单条删除注入刷新后的令牌
+[PASS] grant: 失败轮换后令牌仍被刷新（可恢复重试）
+[PASS] grant: 失败时表格不刷新（错误回调保留）
+[PASS] grant: 批量删除走 del_url 并注入最新令牌
+[PASS] grant: 批量删除成功后令牌刷新且表格刷新
+[PASS] grant: HTTP级失败响应也回写新令牌
+[PASS] grant: 排序请求（weigh）不注入令牌
+[PASS] grant: 排序响应不回写令牌
+[PASS] grant: 列表AJAX请求不注入令牌
+[PASS] grant: 列表AJAX响应不回写令牌
+[PASS] grant: 外域同名路径不注入令牌
+[PASS] grant: 其他表 del 地址不注入本页令牌
+[PASS] grant: 其他表响应不回写本页令牌
+[PASS] grant: data-url 指向 multi_url 时按URL注入（不凭action）
+[PASS] grant: 带模块前缀的本表地址同样注入令牌
+[PASS] grant: 重复绑定返回 false
+[PASS] grant: 重复绑定后令牌仍只注入一次
+[PASS] grant: 字符串 options 正常进入请求管线
+[PASS] grant: 字符串 options 的非本表地址不回写令牌
+[PASS] grant: 请求返回 jqXHR 形态对象（回调能力保留）
+=== 缺令牌输入兜底 ===
+[PASS] category: 页面缺令牌输入时不绑定不包装
+[PASS] rule: 页面缺令牌输入时不绑定不包装
+[PASS] package: 页面缺令牌输入时不绑定不包装
+[PASS] grant: 页面缺令牌输入时不绑定不包装
+[PASS] 未配置 del/multi 地址时不绑定
+=== 前端模拟结束: 133 通过, 0 失败 ===

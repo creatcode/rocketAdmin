@@ -13,6 +13,9 @@ class TenantShop extends Model
 {
     protected $name = 'tenant_shop';
 
+    // 两版安装库的 package_expiretime 均为有符号 INT。
+    private const MAX_EXPIRY = 2147483647;
+
     // 启用自动写入时间戳字段
     protected $autoWriteTimestamp = 'int';
     // 定义时间戳字段名
@@ -135,14 +138,14 @@ class TenantShop extends Model
                 $changes = ['service_status' => 'normal', 'service_reason' => ''];
             } elseif ($action === 'renew') {
                 validate(['days|续期天数' => 'require|integer|between:1,36500'])->failException()->check($params);
-                $package = TenantPackage::where('id', $shop['package_id'])->where('status', 'normal')->find();
+                $package = TenantPackage::where('id', $shop['package_id'])->where('status', 'normal')->lock(true)->find();
                 if (!$package || $package['billing_cycle'] === 'permanent') {
                     throw new Exception('请选择可续期的有效期限套餐，永久套餐无需续期');
                 }
                 $changes['package_expiretime'] = strtotime('+' . $params['days'] . ' days', max(time(), (int)$shop['package_expiretime']));
             } else {
                 validate(['package_id|租户套餐' => 'require|integer|gt:0'])->failException()->check($params);
-                $package = TenantPackage::where('id', $params['package_id'])->where('status', 'normal')->find();
+                $package = TenantPackage::where('id', $params['package_id'])->where('status', 'normal')->lock(true)->find();
                 if (!$package || $package['id'] == $shop['package_id']) {
                     throw new Exception('请选择不同的可用套餐');
                 }
@@ -156,7 +159,7 @@ class TenantShop extends Model
                 $changes = ['package_id' => $package['id'], 'package_expiretime' => $expiretime];
             }
             $expiry = $changes['package_expiretime'] ?? 0;
-            if ($expiry === false || $expiry < 0 || $expiry > 4294967295) {
+            if ($expiry === false || $expiry < 0 || $expiry > self::MAX_EXPIRY) {
                 throw new Exception('到期时间超出数据库支持范围');
             }
             if (!$shop->save($changes)) {
@@ -203,11 +206,11 @@ class TenantShop extends Model
         ])->failException()->check($row->getData());
         $changed = $row->getChangedData();
         if (!empty($row['cate_id']) && array_key_exists('cate_id', $changed)
-            && !TenantCategory::where('id', $row['cate_id'])->where('status', 'normal')->find()) {
+            && !TenantCategory::where('id', $row['cate_id'])->where('status', 'normal')->lock(true)->find()) {
             throw new Exception('请选择可用的租户类别');
         }
         if (empty($row['package_id']) && !empty($row['cate_id'])) {
-            $defaultPackageId = (int)TenantCategory::where('id', (int)$row['cate_id'])->value('default_package_id');
+            $defaultPackageId = (int)TenantCategory::where('id', (int)$row['cate_id'])->lock(true)->value('default_package_id');
             if ($defaultPackageId > 0) {
                 $row['package_id'] = $defaultPackageId;
             }
@@ -215,7 +218,7 @@ class TenantShop extends Model
         if (empty($row['package_id'])) {
             throw new Exception('请选择租户套餐');
         }
-        $package = TenantPackage::where('id', $row['package_id'])->find();
+        $package = TenantPackage::where('id', $row['package_id'])->lock(true)->find();
         if (!$package) {
             throw new Exception('租户套餐不存在');
         }
@@ -228,8 +231,12 @@ class TenantShop extends Model
             $row['package_starttime'] = time();
         }
         if (empty($row['package_expiretime']) && ($packageChanged || array_key_exists('package_expiretime', $changed))) {
-            $row['package_expiretime'] = $package['billing_cycle'] === 'permanent'
+            $expiry = $package['billing_cycle'] === 'permanent'
                 ? 0 : strtotime('+' . $package['duration_days'] . ' days');
+            if ($expiry === false || $expiry < 0 || $expiry > self::MAX_EXPIRY) {
+                throw new Exception('到期时间超出数据库支持范围');
+            }
+            $row['package_expiretime'] = $expiry;
         }
     }
 
@@ -257,18 +264,21 @@ class TenantShop extends Model
      */
     public function setPackageExpiretimeAttr($value)
     {
-        if (!$value) {
+        if (in_array($value, [null, '', 0, '0'], true)) {
             return 0;
         }
+        if (!is_int($value) && !is_string($value)) {
+            throw new Exception('套餐到期时间无效');
+        }
         if (is_numeric($value)) {
-            if (!ctype_digit((string)$value)) {
+            if (!ctype_digit((string)$value) || (int)$value > self::MAX_EXPIRY) {
                 throw new Exception('套餐到期时间无效');
             }
             return (int)$value;
         }
 
         $expiretime = strtotime((string)$value);
-        if ($expiretime === false || $expiretime < 0) {
+        if ($expiretime === false || $expiretime < 0 || $expiretime > self::MAX_EXPIRY) {
             throw new Exception('套餐到期时间无效');
         }
         return $expiretime;

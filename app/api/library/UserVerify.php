@@ -14,17 +14,17 @@ class UserVerify
 {
     public static function isMobile($mobile): bool
     {
-        return Validate::regex($mobile, '/^1\d{10}$/');
+        return is_string($mobile) && preg_match('/^1\d{10}$/D', $mobile) === 1;
     }
 
     public static function isEmail($email): bool
     {
-        return is_scalar($email) && Validate::is($email, 'email');
+        return is_string($email) && Validate::is($email, 'email');
     }
 
     public static function isEvent($event): bool
     {
-        return is_scalar($event) && preg_match('/^[a-z0-9_\-]{3,30}$/i', (string)$event) === 1;
+        return is_string($event) && preg_match('/^[a-z0-9_\-]{3,30}$/iD', $event) === 1;
     }
 
     /**

@@ -29,6 +29,7 @@
                 </li>
 
                 <!-- 清除缓存 -->
+                {if condition="$auth->isSuperAdmin() || $auth->check('ajax/wipecache')"}
                 <li class="hidden-xs">
                     <a href="javascript:;" data-toggle="dropdown" title="{:__('Wipe cache')}">
                         <i class="fa fa-trash"></i> {:__('Wipe cache')}
@@ -44,6 +45,7 @@
                         </a></li>
                     </ul>
                 </li>
+                {/if}
 
                 <!-- 多语言列表 -->
                 {if $Think.config.rocket.lang_switch}
@@ -95,9 +97,11 @@
                                 <div class="pull-left">
                                     <a href="__PUBLIC__" target="_blank"><i class="fa fa-home" style="font-size:14px;"></i> {:__('Home')}</a>
                                 </div>
+                                {if condition="$auth->isSuperAdmin() || $auth->check('ajax/wipecache')"}
                                 <div class="pull-right">
                                     <a href="javascript:;" data-type="all" class="wipecache"><i class="fa fa-trash fa-fw"></i> {:__('Wipe all cache')}</a>
                                 </div>
+                                {/if}
                             </div>
                         </li>
                         <!-- Menu Footer-->

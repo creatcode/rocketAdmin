@@ -1,6 +1,7 @@
 
+    /** 关联查询只读取当前店铺的数据。 */
     public function {%relationMethod%}()
     {
-        return $this->{%relationMode%}('{%relationClassName%}', '{%relationForeignKey%}', '{%relationPrimaryKey%}', [], 'LEFT')
+        return $this->{%relationMode%}('{%relationClassName%}', '{%relationForeignKey%}', '{%relationPrimaryKey%}')
             ->where('shop_id', (int) \app\tenant\library\AdminAuth::instance()->getShopId());
     }

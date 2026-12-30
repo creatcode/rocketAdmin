@@ -13,6 +13,12 @@ use app\common\model\Attachment as AttachmentModel;
  */
 class Attachment extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'select', 'add', 'edit', 'del', 'classify'];
+
+
+    /** 列表页独立令牌字段，避免与弹窗表单令牌互相覆盖 */
+    public const INDEX_TOKEN = '__token_general_attachment_index__';
 
     /**
      * @var \app\common\model\Attachment
@@ -79,6 +85,8 @@ class Attachment extends Backend
 
             return json($result);
         }
+        // 列表页渲染时由固定名称生成独立随机令牌，不接受请求指定键
+        $this->view->assign('indexToken', $this->rotateListToken(self::INDEX_TOKEN));
         return $this->view->fetch();
     }
 
@@ -107,6 +115,55 @@ class Attachment extends Backend
         return $this->view->fetch();
     }
 
+    /** 禁止通过编辑表单更改文件元数据及所属账号。 */
+    protected function preExcludeEditFields(array $params): array
+    {
+        return array_intersect_key(parent::preExcludeEditFields($params), ['category' => true, 'filename' => true]);
+    }
+
+    /** 校验编辑表单令牌后沿用后台的数据范围和事务。 */
+    public function edit($ids = null)
+    {
+        if ($this->request->isPost()) {
+            $this->token();
+        }
+        return parent::edit($ids);
+    }
+
+    /**
+     * 仅按 POST 请求体校验独立列表令牌或标准表单令牌，忽略请求头与查询参数，校验后刷新令牌。
+     *
+     * @return void
+     */
+    protected function verifyPostToken(): void
+    {
+        if ($this->request->method(true) !== 'POST' || $this->request->method() !== 'POST') {
+            $this->error(__('Invalid parameters'));
+        }
+        $post = $this->request->post();
+        $post = is_array($post) ? $post : [];
+        $field = self::INDEX_TOKEN;
+        $value = null;
+        if (array_key_exists(self::INDEX_TOKEN, $post) && is_string($post[self::INDEX_TOKEN]) && $post[self::INDEX_TOKEN] !== '') {
+            $value = $post[self::INDEX_TOKEN];
+        } elseif (array_key_exists('__token__', $post) && is_string($post['__token__']) && $post['__token__'] !== '') {
+            $field = '__token__';
+            $value = $post['__token__'];
+        }
+        if ($field === self::INDEX_TOKEN) {
+            $this->rotateListToken($field, true, true);
+            return;
+        }
+        // 直接比对 POST 体字段与会话令牌，避免框架 checkToken 优先接受 X-CSRF-TOKEN 及合并查询参数
+        $stored = $value === null ? null : $this->request->session($field);
+        $valid = is_string($stored) && $stored !== '' && hash_equals($stored, $value);
+        $token = $this->buildCsrfToken($field);
+        header('__token__:' . $token);
+        if (!$valid) {
+            $this->error(__('Token verification error'), '', ['__token__' => $token]);
+        }
+    }
+
     /**
      * 删除
      * @param array $ids
@@ -116,6 +173,7 @@ class Attachment extends Backend
         if (!$this->request->isPost()) {
             $this->error(__("Invalid parameters"));
         }
+        $this->verifyPostToken();
         $ids = $ids ?: $this->request->post("ids");
         if ($ids) {
             \think\facade\Event::listen('upload_delete', function ($params) {
@@ -157,6 +215,7 @@ class Attachment extends Backend
         if (!$this->request->isPost()) {
             $this->error(__("Invalid parameters"));
         }
+        $this->verifyPostToken();
         $category = $this->request->post('category', '');
         $ids = $this->request->post('ids');
         if (!$ids) {

@@ -2,6 +2,7 @@
 
 namespace app\admin\tenantcommand;
 
+use app\admin\library\CrudGuard;
 use app\admin\library\TenantCommandService;
 use think\Exception;
 use think\helper\Str;
@@ -17,6 +18,8 @@ use util\Form;
 
 class Crud extends Command
 {
+    use \app\admin\library\CrudTargets;
+
     protected $stubList = [];
 
     protected $internalKeywords = [
@@ -84,27 +87,6 @@ class Crud extends Command
         'var',
         'while',
         'xor'
-    ];
-
-    /**
-     * 受保护的系统表, crud不会生效
-     */
-    protected $systemTables = [
-        'admin',
-        'admin_log',
-        'auth_group',
-        'auth_group_access',
-        'auth_rule',
-        'attachment',
-        'config',
-        'category',
-        'ems',
-        'sms',
-        'user',
-        'user_group',
-        'user_rule',
-        'user_score_log',
-        'user_token',
     ];
 
     /**
@@ -441,7 +423,7 @@ class Crud extends Command
         );
 
         //系统表无法生成，防止后台错乱
-        if (in_array(str_replace($prefix, "", $table), $this->systemTables)) {
+        if (CrudGuard::isSystemTable(CrudGuard::baseTable($table, (string)$prefix))) {
             throw new Exception('system table can\'t be crud');
         }
 
@@ -451,21 +433,12 @@ class Crud extends Command
         $validateModuleName = 'tenant';
 
         //检查主表
-        $modelName = $table = stripos($table, $prefix) === 0 ? substr($table, strlen($prefix)) : $table;
-        $modelTableType = 'table';
-        $modelTableTypeName = $modelTableName = $modelName;
-        $modelTableInfo = null;
+        $lookup = fn($name) => $this->getTableMeta($dbconnect, $name);
+        $inputTable = $table;
+        $table = CrudGuard::baseTable($inputTable, (string)$prefix);
         if (!$input->getOption('delete')) {
-            $modelTableInfo = $this->getTableMeta($dbconnect, $modelTableName);
-            if (!$modelTableInfo) {
-                $modelTableType = 'name';
-                $modelTableName = $prefix . $modelName;
-                $modelTableInfo = $this->getTableMeta($dbconnect, $modelTableName);
-                if (!$modelTableInfo) {
-                    throw new Exception("table not found");
-                }
-            }
-            $modelTableInfo = $modelTableInfo[0];
+            [$modelTableName, $modelTableType, $modelTableTypeName, $modelTableInfo] =
+                CrudGuard::resolveTable($inputTable, (string)$prefix, $lookup);
         }
 
         $relations = [];
@@ -475,19 +448,9 @@ class Crud extends Command
             $relations = [];
 
             foreach ($relationArr as $index => $relationTable) {
-                $relationName = stripos($relationTable, $prefix) === 0 ? substr($relationTable, strlen($prefix)) : $relationTable;
-                $relationTableType = 'table';
-                $relationTableTypeName = $relationTableName = $relationName;
-                $relationTableInfo = $this->getTableMeta($dbconnect, $relationTableName);
-                if (!$relationTableInfo) {
-                    $relationTableType = 'name';
-                    $relationTableName = $prefix . $relationName;
-                    $relationTableInfo = $this->getTableMeta($dbconnect, $relationTableName);
-                    if (!$relationTableInfo) {
-                        throw new Exception("relation table not found");
-                    }
-                }
-                $relationTableInfo = $relationTableInfo[0];
+                $relationName = CrudGuard::baseTable($relationTable, (string)$prefix);
+                [$relationTableName, $relationTableType, $relationTableTypeName, $relationTableInfo] =
+                    CrudGuard::resolveTable($relationTable, (string)$prefix, $lookup);
                 $relationModel = $relationModels[$index] ?? '';
 
                 list($relationNamespace, $relationName, $relationFile) = $this->getModelData($modelModuleName, $relationModel, $relationName);
@@ -510,7 +473,7 @@ class Crud extends Command
                     //关联模型表类型名称
                     'relationTableTypeName' => $relationTableTypeName,
                     //关联模式
-                    'relationFields'        => isset($relationFields[$index]) ? explode(',', $relationFields[$index]) : [],
+                    'relationFields'        => ($relationFields[$index] ?? '') === '' ? [] : explode(',', $relationFields[$index]),
                     //关联模式
                     'relationMode'          => isset($relationMode[$index]) ? $relationMode[$index] : 'belongsto',
                     //关联模型控制器
@@ -535,23 +498,8 @@ class Crud extends Command
         list($validateNamespace, $validateName, $validateFile, $validateArr) = $this->getValidateData($validateModuleName, $validate, $table);
 
         //处理基础文件名，取消所有下划线并转换为小写
-        $baseNameArr = array_map([Str::class, 'snake'], $controllerArr);
-        $controllerBaseName = strtolower(implode(DIRECTORY_SEPARATOR, $baseNameArr));
-        //$controllerUrl = strtolower(implode('/', $baseNameArr));
-        $controllerUrl = $this->getControllerUrl($moduleName, $baseNameArr);
-
-        //视图文件
-        $viewArr = $baseNameArr;
-        array_unshift($viewArr, 'view');
-        $viewDir = $modulePath . strtolower(implode(DIRECTORY_SEPARATOR, $viewArr)) . DIRECTORY_SEPARATOR;
-
-        //最终将生成的文件路径
-        $javascriptFile = app()->getRootPath() . 'public' . DIRECTORY_SEPARATOR . 'assets' . DIRECTORY_SEPARATOR . 'js' . DIRECTORY_SEPARATOR . 'tenant' . DIRECTORY_SEPARATOR . $controllerBaseName . '.js';
-        $addFile = $viewDir . 'add.html';
-        $editFile = $viewDir . 'edit.html';
-        $indexFile = $viewDir . 'index.html';
-        $recyclebinFile = $viewDir . 'recyclebin.html';
-        $langFile = $modulePath . 'lang' . DIRECTORY_SEPARATOR . 'zh-cn' . DIRECTORY_SEPARATOR . $controllerBaseName . '.php';
+        [$viewArr, $controllerUrl, $javascriptFile, $addFile, $editFile, $indexFile, $recyclebinFile, $langFile] =
+            $this->resourcePaths($moduleName, $controllerArr);
 
         // 任何删除或写入前校验所有解析路径均位于租户独立目录。
         $relationFiles = [];
@@ -595,6 +543,10 @@ class Crud extends Command
                     throw new Exception("Operation is aborted!");
                 }
             }
+            //先处理菜单，若仍有关联则保留全部文件。
+            if ($menu) {
+                (new Menu())->run(new Input(['--controller=' . $controllerUrl, '--delete=1', '--force=1']), $output);
+            }
             foreach ($readyFiles as $k => $v) {
                 if (file_exists($v)) {
                     unlink($v);
@@ -618,27 +570,23 @@ class Crud extends Command
                 }
             }
 
-            //继续删除菜单
-            if ($menu) {
-                (new Menu())->run(new Input(['--controller=' . $controllerUrl, '--delete=1', '--force=1']), $output);
-            }
 
             $output->info("Delete Successed");
             return;
         }
 
         //非覆盖模式时如果存在控制器文件则报错
-        if (is_file($controllerFile) && !$force) {
+        if (!$force && (file_exists($controllerFile) || is_link($controllerFile))) {
             throw new Exception("controller already exists!\nIf you need to rebuild again, use the parameter --force=true ");
         }
 
         //非覆盖模式时如果存在模型文件则报错
-        if (is_file($modelFile) && !$force) {
+        if (!$force && (file_exists($modelFile) || is_link($modelFile))) {
             throw new Exception("model already exists!\nIf you need to rebuild again, use the parameter --force=true ");
         }
 
         //非覆盖模式时如果存在验证文件则报错
-        if (is_file($validateFile) && !$force) {
+        if (!$force && (file_exists($validateFile) || is_link($validateFile))) {
             throw new Exception("validate already exists!\nIf you need to rebuild again, use the parameter --force=true ");
         }
 
@@ -991,10 +939,12 @@ class Crud extends Command
                             $attrArr['data-rule'] = 'required';
                             $cssClassArr[] = 'selectpage';
                             $selectpageTable = substr($field, 0, strripos($field, '_'));
+                            $selectpagePhysical = $prefix . $selectpageTable;
                             $selectpageField = '';
                             foreach ($relations as $index => $relation) {
                                 if ($relation['relationForeignKey'] === $field) {
-                                    $selectpageTable = substr($relation['relationTableName'], strlen($prefix));
+                                    $selectpagePhysical = $relation['relationTableName'];
+                                    $selectpageTable = CrudGuard::baseTable($selectpagePhysical, (string)$prefix);
                                     break;
                                 }
                             }
@@ -1019,7 +969,7 @@ class Crud extends Command
 
                             $tableInfo = null;
                             try {
-                                $tableInfo = $dbconnect->getTableInfo($prefix . $selectpageTable);
+                                $tableInfo = $dbconnect->getTableInfo($selectpagePhysical);
                                 if (isset($tableInfo['fields'])) {
                                     foreach ($tableInfo['fields'] as $m => $n) {
                                         if (in_array($n, ['nickname', 'title', 'name'])) {
@@ -1273,7 +1223,7 @@ class Crud extends Command
 
                     //显示的字段
                     if ($relation['relationFields']) {
-                        $relationVisibleFieldList[] = "if (\$row->get('" . $relation['relationMethod'] . "')) { \$row->get('" . $relation['relationMethod'] . "')->visible(['" . implode("','", $relation['relationFields']) . "']); }";
+                        $relationVisibleFieldList[] = "if (\$row->getRelation('" . $relation['relationMethod'] . "')) { \$row->getRelation('" . $relation['relationMethod'] . "')->visible(['" . implode("','", $relation['relationFields']) . "']); }";
                     }
                 }
 
@@ -1292,6 +1242,13 @@ class Crud extends Command
             }
 
             // 生成控制器文件
+            if (!$force) {
+                $resources = [$addFile, $editFile, $indexFile, $javascriptFile, $langFile];
+                if ($recyclebinHtml) {
+                    $resources[] = $recyclebinFile;
+                }
+                $this->checkResourceConflicts($resources);
+            }
             $this->writeToFile('controller', $data, $controllerFile);
             // 生成模型文件
             $this->writeToFile('model', $data, $modelFile);

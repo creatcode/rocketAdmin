@@ -1,0 +1,207 @@
+=== 租户列表 CSRF 断言套件 ===
+[PASS] 框架事实: 请求头 X-CSRF-TOKEN 可读取
+[PASS] 框架事实: POST 仅携带匹配令牌头即可通过 checkToken（无POST体令牌）
+[PASS] 框架事实: 错误POST体令牌+正确请求头仍可通过 checkToken
+[PASS] 框架事实: 令牌仅出现在查询串时经 param() 合并可通过 checkToken
+[PASS] 框架事实: GET 请求 checkToken 直接放行（因此 del/multi 必须先拒绝非POST）
+[PASS] C1 GET tenant.category/del 被拒绝
+[PASS] C1 GET 删除无副作用
+[PASS] C1 GET 不轮换会话令牌
+[PASS] C2 POST 缺令牌被拒绝
+[PASS] C2 缺令牌删除无副作用
+[PASS] C2 失败响应携带可恢复的新令牌
+[PASS] C2 会话令牌已轮换为64位随机值
+[PASS] C3 仅查询串令牌被拒绝
+[PASS] C3 仅查询串删除无副作用
+[PASS] C4 仅请求头令牌被拒绝（POST体为准）
+[PASS] C4 仅请求头删除无副作用
+[PASS] C5 错误体令牌+正确请求头被拒绝
+[PASS] C5 错误体删除无副作用
+[PASS] C6 正确POST体令牌删除单条成功
+[PASS] C6 仅删除目标记录
+[PASS] C6 成功后会话令牌已轮换
+[PASS] C7 旧令牌重放被拒绝
+[PASS] C7 旧令牌删除无副作用
+[PASS] C8 刷新后令牌批量删除成功
+[PASS] C8 批量删除两条记录
+[PASS] C9 类别被租户使用时业务校验拒绝
+[PASS] C9 业务拒绝删除无副作用
+[PASS] C10 列表页渲染生成64位随机令牌
+[PASS] C10 渲染令牌与会话存储一致
+[PASS] C10 AJAX列表请求不轮换页面令牌
+[PASS] C11 第一次删除成功并轮换令牌
+[PASS] C11 刷新后的令牌可继续删除并再次轮换
+[PASS] C12 multi 缺令牌被拒绝
+[PASS] C12 multi 缺令牌无写入
+[PASS] C13 multi 正确令牌批量更新成功
+[PASS] C14 非超管 multi 越权字段被拒绝（权限隔离保留）
+[PASS] R1 rule/del 缺令牌被拒绝
+[PASS] R1 rule/del 缺令牌无副作用
+[PASS] R2 rule/del 仅请求头令牌被拒绝
+[PASS] R3 rule/del 仅查询串令牌被拒绝
+[PASS] R4 rule/del 错误体+正确请求头被拒绝
+[PASS] R2-R4 rule/del 拒绝均无副作用
+[PASS] R5 rule/del 正确令牌删除成功
+[PASS] R5 Tree子级随父级一并删除（业务行为保留）
+[PASS] R5 菜单缓存按原逻辑清理
+[PASS] R6 rule/del 旧令牌重放被拒绝
+[PASS] R6 旧令牌删除无副作用
+[PASS] R7 菜单被套餐引用时业务校验拒绝
+[PASS] R7 业务拒绝删除无副作用
+[PASS] R8 rule/multi 缺令牌被拒绝
+[PASS] R8 rule/multi 缺令牌无写入
+[PASS] R9 rule/multi 正确令牌批量更新成功
+[PASS] R10 rule 列表页渲染生成独立令牌
+[PASS] R10 rule AJAX列表返回树形数据
+[PASS] R10 rule AJAX列表不轮换页面令牌
+[PASS] P1 package/del 缺令牌被拒绝
+[PASS] P1 package/del 缺令牌无副作用
+[PASS] P2 package 列表页渲染生成独立令牌
+[PASS] P2 package/del 正确令牌删除成功
+[PASS] P2 套餐记录被删除
+[PASS] P2 套餐规则关联按原逻辑清理
+[PASS] P2 成功后令牌已轮换
+[PASS] P3 package/del 旧令牌重放被拒绝
+[PASS] P4 套餐被租户使用时业务校验拒绝
+[PASS] P4 业务拒绝删除无副作用
+[PASS] P5 package/multi 缺令牌被拒绝
+[PASS] P5 package/multi 缺令牌无写入
+[PASS] P6 package/multi 正确令牌批量更新成功
+[PASS] G1 grant/del 缺令牌被拒绝
+[PASS] G1 grant/del 缺令牌无副作用
+[PASS] G2 grant 列表页渲染生成独立令牌
+[PASS] G2 grant/del 正确令牌单条删除成功
+[PASS] G3 grant/del 错误体+正确请求头被拒绝
+[PASS] G4 grant/del 刷新令牌后批量删除成功
+[PASS] G5 grant/multi 缺令牌被拒绝
+[PASS] G5 grant/multi 缺令牌无写入
+[PASS] G6 grant/multi 正确令牌批量更新成功
+[PASS] M1 category/del 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M1 category/del 方法伪装 PUT伪装POST无写入副作用
+[PASS] M1 category/del 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M1 category/del 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M1 category/del 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M1 category/del 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M1 category/del 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M1 category/del 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M1 category/del 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M1 category/del 方法伪装 GET伪装POST不消费令牌
+[PASS] M1 category/del 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M1 category/del 方法伪装 POST伪装PUT无写入副作用
+[PASS] M1 category/del 方法伪装 POST伪装PUT不消费令牌
+[PASS] M1 category/del 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M1 category/del 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M2 category/multi 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M2 category/multi 方法伪装 PUT伪装POST无写入副作用
+[PASS] M2 category/multi 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M2 category/multi 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M2 category/multi 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M2 category/multi 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M2 category/multi 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M2 category/multi 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M2 category/multi 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M2 category/multi 方法伪装 GET伪装POST不消费令牌
+[PASS] M2 category/multi 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M2 category/multi 方法伪装 POST伪装PUT无写入副作用
+[PASS] M2 category/multi 方法伪装 POST伪装PUT不消费令牌
+[PASS] M2 category/multi 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M2 category/multi 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M1 category/del 伪装拒绝后同一令牌真实POST删除成功
+[PASS] M2 category/multi 刷新令牌真实POST更新成功
+[PASS] M3 rule/del 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M3 rule/del 方法伪装 PUT伪装POST无写入副作用
+[PASS] M3 rule/del 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M3 rule/del 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M3 rule/del 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M3 rule/del 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M3 rule/del 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M3 rule/del 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M3 rule/del 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M3 rule/del 方法伪装 GET伪装POST不消费令牌
+[PASS] M3 rule/del 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M3 rule/del 方法伪装 POST伪装PUT无写入副作用
+[PASS] M3 rule/del 方法伪装 POST伪装PUT不消费令牌
+[PASS] M3 rule/del 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M3 rule/del 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M4 rule/multi 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M4 rule/multi 方法伪装 PUT伪装POST无写入副作用
+[PASS] M4 rule/multi 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M4 rule/multi 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M4 rule/multi 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M4 rule/multi 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M4 rule/multi 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M4 rule/multi 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M4 rule/multi 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M4 rule/multi 方法伪装 GET伪装POST不消费令牌
+[PASS] M4 rule/multi 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M4 rule/multi 方法伪装 POST伪装PUT无写入副作用
+[PASS] M4 rule/multi 方法伪装 POST伪装PUT不消费令牌
+[PASS] M4 rule/multi 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M4 rule/multi 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M3 rule/del 伪装拒绝后同一令牌真实POST删除成功
+[PASS] M4 rule/multi 刷新令牌真实POST更新成功
+[PASS] M5 package/del 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M5 package/del 方法伪装 PUT伪装POST无写入副作用
+[PASS] M5 package/del 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M5 package/del 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M5 package/del 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M5 package/del 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M5 package/del 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M5 package/del 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M5 package/del 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M5 package/del 方法伪装 GET伪装POST不消费令牌
+[PASS] M5 package/del 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M5 package/del 方法伪装 POST伪装PUT无写入副作用
+[PASS] M5 package/del 方法伪装 POST伪装PUT不消费令牌
+[PASS] M5 package/del 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M5 package/del 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M6 package/multi 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M6 package/multi 方法伪装 PUT伪装POST无写入副作用
+[PASS] M6 package/multi 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M6 package/multi 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M6 package/multi 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M6 package/multi 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M6 package/multi 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M6 package/multi 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M6 package/multi 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M6 package/multi 方法伪装 GET伪装POST不消费令牌
+[PASS] M6 package/multi 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M6 package/multi 方法伪装 POST伪装PUT无写入副作用
+[PASS] M6 package/multi 方法伪装 POST伪装PUT不消费令牌
+[PASS] M6 package/multi 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M6 package/multi 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M5 package/del 伪装拒绝后同一令牌真实POST删除成功
+[PASS] M6 package/multi 刷新令牌真实POST更新成功
+[PASS] M7 grant/del 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M7 grant/del 方法伪装 PUT伪装POST无写入副作用
+[PASS] M7 grant/del 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M7 grant/del 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M7 grant/del 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M7 grant/del 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M7 grant/del 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M7 grant/del 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M7 grant/del 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M7 grant/del 方法伪装 GET伪装POST不消费令牌
+[PASS] M7 grant/del 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M7 grant/del 方法伪装 POST伪装PUT无写入副作用
+[PASS] M7 grant/del 方法伪装 POST伪装PUT不消费令牌
+[PASS] M7 grant/del 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M7 grant/del 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M8 grant/multi 方法伪装 PUT经Override伪装POST被拒绝
+[PASS] M8 grant/multi 方法伪装 PUT伪装POST无写入副作用
+[PASS] M8 grant/multi 方法伪装 PUT伪装POST不消费不轮换令牌
+[PASS] M8 grant/multi 方法伪装 PUT经_method伪装POST被拒绝
+[PASS] M8 grant/multi 方法伪装 PUT_method伪装POST无写入副作用
+[PASS] M8 grant/multi 方法伪装 PUT_method伪装POST不消费令牌
+[PASS] M8 grant/multi 方法伪装 DELETE经Override伪装POST被拒绝
+[PASS] M8 grant/multi 方法伪装 DELETE伪装POST不消费令牌
+[PASS] M8 grant/multi 方法伪装 GET经_method伪装POST被拒绝
+[PASS] M8 grant/multi 方法伪装 GET伪装POST不消费令牌
+[PASS] M8 grant/multi 方法伪装 POST经_method伪装PUT被拒绝
+[PASS] M8 grant/multi 方法伪装 POST伪装PUT无写入副作用
+[PASS] M8 grant/multi 方法伪装 POST伪装PUT不消费令牌
+[PASS] M8 grant/multi 方法伪装 POST经Override伪装PUT被拒绝
+[PASS] M8 grant/multi 方法伪装 POST头伪装PUT不消费令牌
+[PASS] M7 grant/del 伪装拒绝后同一令牌真实POST删除成功
+[PASS] M8 grant/multi 刷新令牌真实POST更新成功
+=== 断言结束: 205 通过, 0 失败 ===

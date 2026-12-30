@@ -13,6 +13,9 @@ use think\facade\Db;
  */
 class About extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index'];
+
 
     /**
      * 无需鉴权的方法,但需要登录

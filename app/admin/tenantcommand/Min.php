@@ -32,7 +32,7 @@ class Min extends Command
         $this->setName('tenant:min')
             ->addOption('module', 'm', Option::VALUE_REQUIRED, 'module name(tenant),use \'all\' when build all modules', null)
             ->addOption('resource', 'r', Option::VALUE_REQUIRED, 'resource name(js or css),use \'all\' when build all resources', null)
-            ->addOption('optimize', 'o', Option::VALUE_OPTIONAL, 'optimize type(uglify|closure|none)', 'none')
+            ->addOption('optimize', 'o', Option::VALUE_OPTIONAL, 'optimize type(uglify|none)', 'none')
             ->setDescription('Compress tenant js and css file');
     }
 
@@ -54,7 +54,10 @@ class Min extends Command
         if (!$resource || !in_array($resource, ['js', 'css', 'all'], true)) {
             throw new Exception('Please input correct resource name');
         }
-        if (!in_array($optimize, ['uglify', 'closure', 'none'], true)) {
+        if ($optimize === 'closure') {
+            throw new Exception('当前 Node 压缩器不支持 Closure，请使用 --optimize=uglify');
+        }
+        if (!in_array($optimize, ['uglify', 'none'], true)) {
             throw new Exception('Please input correct optimize type');
         }
 

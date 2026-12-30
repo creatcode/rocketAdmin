@@ -1,0 +1,9 @@
+[PASS] 复现：模板不含代码查找的 #logout_submit
+[PASS] 复现：模板实际确认表单为 #logout-form
+[PASS] 复现：表单含模板当次下发的 __token__ 隐藏输入
+[PASS] 空闲超时定时器按 idleLimit 调度
+[PASS] 空闲超时后向固定退出地址发起 GET
+[PASS] 复现：未提交任何 POST 表单（会话未注销）
+[PASS] 复现：未写入 idleLogoutNotice 提示
+[PASS] 复现：直接跳转登录页（假退出路径）
+TOTAL: 8, FAILED: 0

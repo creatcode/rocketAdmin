@@ -27,6 +27,9 @@ class AdminAuth extends AuthService
     protected static $tableFieldCache = [];
     protected $logined = false; //登录状态
 
+    /** 代入会话结束或失效后，阻止旧保持登录 Cookie 自动切换租户的会话标记 */
+    public const AUTOLOGIN_BLOCKED_SESSION_KEY = 'tenant_autologin_blocked';
+
     public function __construct()
     {
         parent::__construct();
@@ -94,27 +97,45 @@ class AdminAuth extends AuthService
         }
         //认证成功后销毁旧会话存储并重建会话 ID，防止会话固定攻击；内存中的其他身份随新 ID 重新写入
         Session::regenerate(true);
+        Session::delete(self::AUTOLOGIN_BLOCKED_SESSION_KEY);
+        Session::delete("tenant");
         Session::set("tenant", $admin->toArray());
         Session::set("tenant.safecode", $this->getEncryptSafecode($admin));
-        $this->keeplogin($admin, $keeptime);
+        if ($keeptime) {
+            $this->keeplogin($admin, $keeptime);
+        } else {
+            // 显式普通登录未选择保持登录时，清理其他租户遗留的保持登录凭据。
+            Cookie::delete("tenant_keeplogin");
+        }
         return true;
     }
 
     /**
-     * 退出登录
+     * 退出登录；平台代入会话只清理自身，不撤销主账号令牌或保持登录凭据
      */
     public function logout()
     {
-        $admin = Admin::find(intval($this->id));
-        if ($admin) {
-            $admin->token = '';
-            $admin->save();
+        $session = Session::get('tenant');
+        $impersonation = $this->isImpersonationSession($session);
+        if (!$impersonation && is_array($session)) {
+            $adminId = (int)($session['id'] ?? 0);
+            $token = (string)($session['token'] ?? '');
+            if ($adminId > 0 && $token !== '') {
+                // 仅撤销仍属于当前会话的令牌，避免旧会话退出覆盖新登录。
+                Admin::where('id', $adminId)->where('token', $token)->update(['token' => '']);
+            }
         }
         $this->logined = false; //重置登录状态
         Session::delete("tenant");
-        Cookie::delete("tenant_keeplogin");
-        // 向客户端发送一个 HTTP cookie
-        setcookie('tenant_userinfo', '', $_SERVER['REQUEST_TIME'] - 3600, rtrim(dirname(parse_url((string)url('index/index', [], false), PHP_URL_PATH), 2), '/\\') ?: '/');
+        if ($impersonation) {
+            // 保留其他租户的保持登录 Cookie，但阻止退出后无提示自动切换。
+            $this->blockAutologin();
+        } else {
+            Session::delete(self::AUTOLOGIN_BLOCKED_SESSION_KEY);
+            Cookie::delete("tenant_keeplogin");
+            // 向客户端发送一个 HTTP cookie
+            setcookie('tenant_userinfo', '', $_SERVER['REQUEST_TIME'] - 3600, rtrim(dirname(parse_url((string)url('index/index', [], false), PHP_URL_PATH), 2), '/\\') ?: '/');
+        }
 
         return true;
     }
@@ -125,6 +146,9 @@ class AdminAuth extends AuthService
      */
     public function autologin()
     {
+        if ($this->isAutologinBlocked()) {
+            return false;
+        }
         $keeplogin = Cookie::get('tenant_keeplogin');
         if (!$keeplogin) {
             return false;
@@ -150,6 +174,7 @@ class AdminAuth extends AuthService
             }
             //自动登录成功后销毁旧会话存储并重建会话 ID，防止会话固定攻击
             Session::regenerate(true);
+            Session::delete("tenant");
             Session::set("tenant", $admin->toArray());
             Session::set("tenant.safecode", $this->getEncryptSafecode($admin));
             //刷新自动登录的时效
@@ -306,50 +331,63 @@ class AdminAuth extends AuthService
         if (!$admin) {
             return false;
         }
+        $impersonation = $this->isImpersonationSession($admin);
+        if (!is_array($admin) || empty($admin['id'])) {
+            $this->clearLoginSession($impersonation);
+            return false;
+        }
         $my = Admin::find($admin['id']);
         if (!$my) {
+            $this->clearLoginSession($impersonation);
             return false;
         }
         $forceLogin = false;
-        if (array_key_exists('from_admin', $admin)) {
+        if ($impersonation) {
             $source = $admin['from_admin'];
-            $platformAuth = new PlatformAdminAuth();
+            $platformAuth = PlatformAdminAuth::instance();
             // 平台代入标记必须同时匹配当前主账号、店铺和仍有效的平台管理员权限。
-            if (!is_array($source) || !$my['is_main']
+            if (!is_array($source)
+                || (int)($my['is_main'] ?? 0) !== 1
+                || (int)($my['shop_id'] ?? 0) <= 0
                 || (int)($source['shop_id'] ?? 0) !== (int)$my['shop_id']
+                || (int)($source['admin_id'] ?? 0) <= 0
                 || !$platformAuth->isLogin()
                 || (int)($source['admin_id'] ?? 0) !== (int)$platformAuth->id
                 || !$platformAuth->check('tenant.shop/directlogin')) {
-                $this->clearLoginSession();
+                $this->clearLoginSession(true);
                 return false;
             }
             $forceLogin = true;
         }
-        if (!$forceLogin && $my['status'] == 'hidden') {
-            $this->clearLoginSession();
+        if (($my['status'] ?? 'normal') === 'hidden') {
+            $this->clearLoginSession($impersonation);
             return false;
         }
         if (!$this->checkTenantShopAvailable($my, $forceLogin)) {
-            $this->clearLoginSession();
+            $this->clearLoginSession($impersonation);
             return false;
         }
         //校验安全码，可用于判断关键信息发生了变更需要重新登录
         if (!isset($admin['safecode']) || $this->getEncryptSafecode($my) !== $admin['safecode']) {
-            $this->clearLoginSession();
+            $this->clearLoginSession($impersonation);
             return false;
         }
-        //判断是否同一时间同一账号只能在一个地方登录
-        if (Config::get('rocket.login_unique')) {
+        //判断是否同一时间同一账号只能在一个地方登录；代入会话使用独立令牌，不依赖主账号数据库令牌。
+        if (!$impersonation && Config::get('rocket.login_unique')) {
             if ($my['token'] !== $admin['token']) {
                 // 旧会话只能清理自身，数据库中的令牌属于新会话。
-                $this->clearLoginSession();
+                $this->clearLoginSession(false);
                 return false;
             }
         }
         //判断管理员IP是否变动
         if (Config::get('rocket.loginip_check')) {
             if (!isset($admin['loginip']) || $admin['loginip'] != request()->ip()) {
-                $this->logout();
+                if ($impersonation) {
+                    $this->clearLoginSession(true);
+                } else {
+                    $this->logout();
+                }
                 return false;
             }
         }
@@ -358,16 +396,54 @@ class AdminAuth extends AuthService
     }
 
     /**
-     * 清理当前租户登录态，不再写数据库，避免禁用租户时产生额外模型过滤。
+     * 判断当前租户登录态是否由平台快捷代入产生
+     *
+     * @param mixed $admin 租户会话数据
+     * @return bool
+     */
+    protected function isImpersonationSession($admin): bool
+    {
+        return is_array($admin) && array_key_exists('from_admin', $admin);
+    }
+
+    /**
+     * 判断当前会话是否已阻止保持登录 Cookie 自动恢复租户身份。
+     *
+     * @return bool
+     */
+    protected function isAutologinBlocked(): bool
+    {
+        return (bool) Session::get(self::AUTOLOGIN_BLOCKED_SESSION_KEY, false);
+    }
+
+    /**
+     * 标记当前会话在显式登录前禁止保持登录 Cookie 自动恢复。
      *
      * @return void
      */
-    protected function clearLoginSession(): void
+    protected function blockAutologin(): void
+    {
+        Session::set(self::AUTOLOGIN_BLOCKED_SESSION_KEY, 1);
+    }
+
+    /**
+     * 清理当前租户登录态，不再写数据库，避免禁用租户时产生额外模型过滤。
+     *
+     * @param bool $preserveKeeplogin 是否保留主账号的保持登录凭据
+     * @return void
+     */
+    protected function clearLoginSession(bool $preserveKeeplogin = false): void
     {
         $this->logined = false;
         Session::delete("tenant");
-        Cookie::delete("tenant_keeplogin");
-        setcookie('tenant_userinfo', '', $_SERVER['REQUEST_TIME'] - 3600, rtrim(dirname(parse_url((string)url('index/index', [], false), PHP_URL_PATH), 2), '/\\') ?: '/');
+        if ($preserveKeeplogin) {
+            // 代入会话失效时保留主账号保持登录凭据，但禁止无提示切换。
+            $this->blockAutologin();
+        } else {
+            Session::delete(self::AUTOLOGIN_BLOCKED_SESSION_KEY);
+            Cookie::delete("tenant_keeplogin");
+            setcookie('tenant_userinfo', '', $_SERVER['REQUEST_TIME'] - 3600, rtrim(dirname(parse_url((string)url('index/index', [], false), PHP_URL_PATH), 2), '/\\') ?: '/');
+        }
     }
 
     /**

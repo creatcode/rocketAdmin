@@ -2,10 +2,10 @@
 
 namespace app\admin\controller\tenant;
 
+use app\admin\library\CommandRunner;
 use app\admin\library\TenantCommandService;
 use app\admin\model\TenantCommand;
 use app\common\controller\Backend;
-use think\console\Input;
 use think\facade\Config;
 use think\facade\Db;
 
@@ -36,6 +36,7 @@ class Command extends Backend
      * @var TenantCommand 租户命令历史模型
      */
     protected $model = null;
+    protected $dataLimit = 'auth';
 
     /**
      * 初始化模型与状态列表
@@ -86,7 +87,7 @@ class Command extends Backend
     protected function commandPostParams()
     {
         $params = $this->request->post();
-        unset($params['__token__']);
+        unset($params['__token__'], $params[self::INDEX_TOKEN]);
         return is_array($params) ? $params : [];
     }
 
@@ -101,7 +102,7 @@ class Command extends Backend
         if ($this->request->isAjax()) {
             list($where, $sort, $order, $offset, $limit) = $this->buildparams();
             $total = $this->model->where($where)->count();
-            $list = $this->model->where($where)->field('id,type,params,command,executetime,createtime,updatetime,status')->order($sort, $order)->limit($offset, $limit)->select();
+            $list = $this->model->where($where)->field('id,admin_id,type,command,executetime,createtime,updatetime,status')->order($sort, $order)->limit($offset, $limit)->select();
             return json(['total' => $total, 'rows' => $list]);
         }
         return $this->view->fetch();
@@ -149,16 +150,16 @@ class Command extends Backend
         if (is_array($ids) || !preg_match('/^\d+$/', (string) $ids) || (int) $ids <= 0) {
             $this->error(__('Invalid parameters'));
         }
-        $row = $this->model->find((int) $ids);
+        $row = $this->model->where($this->getDataLimitWhere())->find((int) $ids);
         if (!$row) {
             $this->error(__('No Results were found'));
         }
         $decoded = json_decode((string) $row['params'], true);
         if (is_array($decoded)) {
-            unset($decoded['__token__']);
+            unset($decoded['__token__'], $decoded[self::INDEX_TOKEN]);
             $row['params'] = $decoded;
         } else {
-            $row['params'] = ['raw' => (string) $row['params']];
+            $row['params'] = [];
         }
         $this->view->assign('row', $row);
         return $this->view->fetch();
@@ -254,10 +255,11 @@ class Command extends Backend
         $this->commandToken();
         try {
             $built = TenantCommandService::normalizeRequest($this->commandPostParams());
+            $impact = CommandRunner::preview($built['type'], $built['argv'], true);
         } catch (\Throwable $e) {
             $this->error($e->getMessage());
         }
-        $this->success('', null, ['command' => $built['command']]);
+        $this->success('', null, ['command' => $built['command'], 'impact' => $impact]);
     }
 
     /**
@@ -296,7 +298,7 @@ class Command extends Backend
         if (is_array($ids) || !preg_match('/^\d+$/', (string) $ids) || (int) $ids <= 0) {
             $this->error(__('Invalid parameters'));
         }
-        $row = $this->model->find((int) $ids);
+        $row = $this->model->where($this->getDataLimitWhere())->find((int) $ids);
         if (!$row) {
             $this->error(__('No Results were found'));
         }
@@ -410,28 +412,27 @@ class Command extends Backend
     protected function runTenantCommand(array $built)
     {
         $record = new TenantCommand();
-        $record->save([
+        if (!CommandRunner::saveHistory($record, [
+            'admin_id'    => (int)$this->auth->id,
             'type'        => $built['type'],
             'params'      => $built['params_json'],
             'command'     => $built['command'],
             'executetime' => time(),
             'status'      => 'failured',
-        ]);
-        $output = new \addons\command\library\Output();
-        try {
-            $class = TenantCommandService::getCommandClass($built['type']);
-            $command = new $class($built['type']);
-            $command->run(new Input($built['argv']), $output);
-            $result = implode("\n", $output->getMessage());
-            $record->status = 'successed';
-        } catch (\Throwable $e) {
-            $result = implode("\n", $output->getMessage());
-            $result = ($result !== '' ? $result . "\n" : '') . $e->getMessage();
-            $record->status = 'failured';
+        ])) {
+            $this->error(__('命令记录创建失败，未执行命令'));
         }
+        $class = TenantCommandService::getCommandClass($built['type']);
+        [$success, $result] = CommandRunner::run($class, $built['argv']);
         $result = TenantCommandService::sanitizeOutput($result);
+        $record->status = $success ? 'successed' : 'failured';
         $record->content = $result;
-        $record->save();
+        if (!CommandRunner::saveHistory($record)) {
+            $this->error(__('命令已运行，结果保存失败，请核对后再试'), null, ['result' => $result]);
+        }
+        if (!$success) {
+            $this->error(__('命令执行失败'), null, ['result' => $result]);
+        }
         return $result;
     }
 }

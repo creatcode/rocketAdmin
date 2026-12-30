@@ -16,6 +16,9 @@ use app\common\library\Password;
  */
 class Profile extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'update'];
+
 
     protected $searchFields = 'id,title';
 

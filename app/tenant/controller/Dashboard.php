@@ -14,6 +14,9 @@ use think\facade\Db;
  */
 class Dashboard extends TenantBackend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['permissions', 'index'];
+
     protected $noNeedRight = ['index', 'permissions'];
 
     public function permissions()

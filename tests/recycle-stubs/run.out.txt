@@ -1,0 +1,56 @@
+=== 回收站生成模板 recyclebin.stub 隔离校验 ===
+PASS  [TP6 平台 command] 模板文件存在且可读
+PASS  [TP6 平台 command] 已移除无 ID 的清空全部按钮（btn-destroyall）
+PASS  [TP6 平台 command] 已移除 Destroy all 文案
+PASS  [TP6 平台 command] 占位符 {%controllerUrl%} 已全部替换
+PASS  [TP6 平台 command] 保留按选中 ID 永久删除按钮（btn-multi data-action=destroy）
+PASS  [TP6 平台 command] 保留按选中 ID 还原按钮（btn-multi data-action=restore）
+PASS  [TP6 平台 command] 保留全部还原按钮（btn-restoreall）
+PASS  [TP6 平台 command] 保留 destroy 权限判断（auth->check 两处）
+PASS  [TP6 平台 command] 保留 restore 权限判断（auth->check 三处）
+PASS  [TP6 平台 command] 保留表格 data-operate-destroy / data-operate-restore
+PASS  [TP6 平台 command] 模板保留 CRLF 换行
+PASS  [TP6 平台 command] 模板为合法 UTF-8
+PASS  [TP6 租户 tenantcommand] 模板文件存在且可读
+PASS  [TP6 租户 tenantcommand] 已移除无 ID 的清空全部按钮（btn-destroyall）
+PASS  [TP6 租户 tenantcommand] 已移除 Destroy all 文案
+PASS  [TP6 租户 tenantcommand] 占位符 {%controllerUrl%} 已全部替换
+PASS  [TP6 租户 tenantcommand] 保留按选中 ID 永久删除按钮（btn-multi data-action=destroy）
+PASS  [TP6 租户 tenantcommand] 保留按选中 ID 还原按钮（btn-multi data-action=restore）
+PASS  [TP6 租户 tenantcommand] 保留全部还原按钮（btn-restoreall）
+PASS  [TP6 租户 tenantcommand] 保留 destroy 权限判断（auth->check 两处）
+PASS  [TP6 租户 tenantcommand] 保留 restore 权限判断（auth->check 三处）
+PASS  [TP6 租户 tenantcommand] 保留表格 data-operate-destroy / data-operate-restore
+PASS  [TP6 租户 tenantcommand] 模板保留 CRLF 换行
+PASS  [TP6 租户 tenantcommand] 模板为合法 UTF-8
+PASS  [TP8 平台 command] 模板文件存在且可读
+PASS  [TP8 平台 command] 已移除无 ID 的清空全部按钮（btn-destroyall）
+PASS  [TP8 平台 command] 已移除 Destroy all 文案
+PASS  [TP8 平台 command] 占位符 {%controllerUrl%} 已全部替换
+PASS  [TP8 平台 command] 保留按选中 ID 永久删除按钮（btn-multi data-action=destroy）
+PASS  [TP8 平台 command] 保留按选中 ID 还原按钮（btn-multi data-action=restore）
+PASS  [TP8 平台 command] 保留全部还原按钮（btn-restoreall）
+PASS  [TP8 平台 command] 保留 destroy 权限判断（auth->check 两处）
+PASS  [TP8 平台 command] 保留 restore 权限判断（auth->check 三处）
+PASS  [TP8 平台 command] 保留表格 data-operate-destroy / data-operate-restore
+PASS  [TP8 平台 command] 模板保留 CRLF 换行
+PASS  [TP8 平台 command] 模板为合法 UTF-8
+PASS  [TP8 租户 tenantcommand] 模板文件存在且可读
+PASS  [TP8 租户 tenantcommand] 已移除无 ID 的清空全部按钮（btn-destroyall）
+PASS  [TP8 租户 tenantcommand] 已移除 Destroy all 文案
+PASS  [TP8 租户 tenantcommand] 占位符 {%controllerUrl%} 已全部替换
+PASS  [TP8 租户 tenantcommand] 保留按选中 ID 永久删除按钮（btn-multi data-action=destroy）
+PASS  [TP8 租户 tenantcommand] 保留按选中 ID 还原按钮（btn-multi data-action=restore）
+PASS  [TP8 租户 tenantcommand] 保留全部还原按钮（btn-restoreall）
+PASS  [TP8 租户 tenantcommand] 保留 destroy 权限判断（auth->check 两处）
+PASS  [TP8 租户 tenantcommand] 保留 restore 权限判断（auth->check 三处）
+PASS  [TP8 租户 tenantcommand] 保留表格 data-operate-destroy / data-operate-restore
+PASS  [TP8 租户 tenantcommand] 模板保留 CRLF 换行
+PASS  [TP8 租户 tenantcommand] 模板为合法 UTF-8
+PASS  [对照] TP6 平台 command 与 TP6 租户 tenantcommand 生成结果一致
+PASS  [对照] TP6 平台 command 与 TP8 平台 command 生成结果一致
+PASS  [对照] TP6 平台 command 与 TP8 租户 tenantcommand 生成结果一致
+PASS  [对照] TP6 租户 tenantcommand 与 TP8 平台 command 生成结果一致
+PASS  [对照] TP6 租户 tenantcommand 与 TP8 租户 tenantcommand 生成结果一致
+PASS  [对照] TP8 平台 command 与 TP8 租户 tenantcommand 生成结果一致
+=== 结果：54/54 通过，0 失败 ===

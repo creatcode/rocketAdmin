@@ -29,10 +29,16 @@ class SelectPage
     protected $selectpageFields = '*';
 
     /**
-     * 允许查询/排序/显示的字段（小写）
+     * 允许查询/排序/搜索的真实表字段（小写）
      * @var array
      */
     protected $allowedFields = [];
+
+    /**
+     * 服务端声明的可输出字段（小写）
+     * @var array
+     */
+    protected $displayFields = [];
 
     /**
      * 服务端数据限制条件 [字段, 操作符, 值] 列表
@@ -72,10 +78,8 @@ class SelectPage
         $this->model = $model;
         $this->selectpageFields = ($fields === null || $fields === '') ? '*' : $fields;
         $this->allowedFields = array_map('strtolower', (array)$model->getTableFields());
-        //服务端声明字段同时允许用于查询与排序
-        foreach ($this->resolveSelectpageFields() as $field) {
-            $this->allowedFields[] = strtolower($field);
-        }
+        // 服务端声明的显示字段仅允许输出，不进入查询、排序与搜索条件
+        $this->displayFields = $this->resolveDisplayFields();
     }
 
     /**
@@ -117,8 +121,19 @@ class SelectPage
         $isTree = !empty($params['isTree']);
         $isHtml = !empty($params['isHtml']);
 
-        $showField = $showField !== '' ? $showField : 'name';
         $keyField = $this->normalizeKeyField($keyField);
+        if ($showField === '') {
+            $showField = $this->resolveDefaultShowField($keyField);
+            // 追加属性仅用于显示，省略搜索字段时优先选已授权的非主键真实列。
+            if (!$searchField && !in_array($showField, $this->allowedFields, true)) {
+                foreach ($this->displayFields as $field) {
+                    if ($field !== strtolower($keyField) && in_array($field, $this->allowedFields, true)) {
+                        $searchField = [$field];
+                        break;
+                    }
+                }
+            }
+        }
 
         //初始化传值与树形模式的分页及关键词处理
         $keyValues = null;
@@ -131,14 +146,29 @@ class SelectPage
         }
 
         $order = $this->buildOrder($params['orderBy'] ?? []);
-        $this->validateField($showField);
+        $this->validateDisplayField($showField);
         $searchField = $this->validateSearchFields($searchField, $showField, $andor);
         $custom = $this->validateCustomConditions($custom);
+        // 字符串 0 是有效关键词，不能使用默认的真假值过滤。
+        $word = array_filter(array_unique($word), 'strlen');
+        if ($searchField === '' && $word) {
+            throw new Exception('Invalid parameters');
+        }
 
-        $where = $keyValues === null
-            ? $this->buildSearchWhere($word, $andor, $showField, $searchField, $custom)
-            //think-orm 数组条件：值为数组即 IN 语义，值经参数绑定
-            : [$keyField => $keyValues];
+        if ($keyValues === null) {
+            $where = $this->buildSearchWhere($word, $andor, $showField, $searchField, $custom);
+        } else {
+            // 回显忽略客户端临时筛选和关键词，保留服务端明确指定的数据范围。
+            $filter = !empty($params['filterOnInit']) && $custom
+                ? $this->buildSearchWhere([], $andor, $showField, $searchField, $custom)
+                : null;
+            $where = function ($query) use ($keyField, $keyValues, $filter) {
+                $this->applyCondition($query, $keyField, 'IN', $keyValues);
+                if ($filter) {
+                    $filter($query);
+                }
+            };
+        }
 
         //查询条件不跨语句保留，count 与 list 分别构建并注入数据范围条件
         $total = $this->buildQuery($where, $order, $keyField, $keyValues)->count();
@@ -174,8 +204,29 @@ class SelectPage
             }
         }
         $this->validateField($keyField);
+        $this->validateDisplayField($keyField);
 
         return $keyField;
+    }
+
+    /**
+     * 省略 showField 时按服务端声明选择合法默认显示字段：优先 name，其次首个非主键声明字段
+     * @param string $keyField 已规范化的主键字段
+     * @return string
+     */
+    protected function resolveDefaultShowField($keyField)
+    {
+        if (in_array('name', $this->displayFields, true)) {
+            return 'name';
+        }
+        $key = strtolower($keyField);
+        foreach ($this->displayFields as $field) {
+            if ($field !== $key) {
+                return $field;
+            }
+        }
+
+        return $this->displayFields[0] ?? 'name';
     }
 
     /**
@@ -235,13 +286,25 @@ class SelectPage
     }
 
     /**
-     * 校验字段是否在允许列表中
+     * 校验字段是否为真实表字段（允许用于查询、排序、搜索与自定义条件）
      * @param string $field
      * @throws Exception
      */
     protected function validateField($field)
     {
         if ($field === '' || !in_array(strtolower($field), $this->allowedFields, true)) {
+            throw new Exception('Invalid parameters');
+        }
+    }
+
+    /**
+     * 校验字段是否在服务端声明的可输出字段范围内
+     * @param string $field
+     * @throws Exception
+     */
+    protected function validateDisplayField($field)
+    {
+        if ($field === '' || !in_array(strtolower($field), $this->displayFields, true)) {
             throw new Exception('Invalid parameters');
         }
     }
@@ -271,7 +334,8 @@ class SelectPage
             }
         }
         if (empty($validFields)) {
-            return $showField;
+            // 显示字段可能为追加虚拟字段，仅真实表字段可回退用于搜索
+            return in_array(strtolower($showField), $this->allowedFields, true) ? $showField : '';
         }
 
         return implode($andor === 'AND' ? '&' : '|', $validFields);
@@ -279,7 +343,7 @@ class SelectPage
 
     /**
      * 校验并规范化自定义条件
-     * 字段必须是真实表字段或服务端声明字段；操作符限定为受支持的比较操作
+     * 字段必须是真实表字段；操作符限定为受支持的比较操作
      * @param array $custom
      * @return array [字段 => 值] 或 [字段 => [操作符, 值]]
      * @throws Exception
@@ -319,11 +383,108 @@ class SelectPage
             $field = trim((string)$item[0]);
             $direction = strtoupper((string)$item[1]) === 'ASC' ? 'ASC' : 'DESC';
             if ($field !== '' && in_array(strtolower($field), $this->allowedFields, true)) {
-                $order[$field] = $direction;
+                $order[$field] = $this->needsQuotedField($field)
+                    ? new \think\db\Raw($this->quoteField($field) . ' ' . $direction)
+                    : $direction;
             }
         }
 
         return $order;
+    }
+
+    // MySQL 构建器的普通字段校验仅支持 ASCII。
+    private function needsQuotedField($field)
+    {
+        return preg_match('/[^\x00-\x7f]/', $field) === 1;
+    }
+
+    // 表达式仅允许已登记的单个标识符，值仍由 ORM 绑定。
+    private function quoteField($field)
+    {
+        $this->validateField($field);
+        if (!preg_match('/^[\p{L}\p{N}_]+\z/u', $field)) {
+            throw new Exception('Invalid parameters');
+        }
+        return '`' . $field . '`';
+    }
+
+    // 复刻 ORM parseDateTime 的时间值转换，避免 Raw 字段传入 parseTime 触发 TypeError。
+    private function normalizeTimeValue($query, $field, $value)
+    {
+        $type = $query->getFieldType($field);
+        if ($type) {
+            if (is_string($value)) {
+                $value = strtotime($value) ?: $value;
+            }
+            if (is_int($value)) {
+                if (preg_match('/(datetime|timestamp)/is', $type)) {
+                    $value = date('Y-m-d H:i:s', $value);
+                } elseif (preg_match('/(date)/is', $type)) {
+                    $value = date('Y-m-d', $value);
+                }
+            }
+        }
+        return $value;
+    }
+
+    // 中文字段的时间比较使用已校验标识符与绑定值构建，保持 ORM 时间转换语义。
+    private function applyTimeCondition($query, $field, $operator, $value)
+    {
+        $quoted = $this->quoteField($field);
+        $bindType = $query->getFieldBindType($field);
+        if ($operator === 'BETWEEN TIME' || $operator === 'NOT BETWEEN TIME') {
+            $values = is_array($value) ? array_values($value) : explode(',', (string)$value);
+            if (count($values) < 2) {
+                throw new Exception('Invalid parameters');
+            }
+            $bind1 = $query->bindValue($this->normalizeTimeValue($query, $field, $values[0]), $bindType);
+            $bind2 = $query->bindValue($this->normalizeTimeValue($query, $field, $values[1]), $bindType);
+            $sql = $quoted . ' ' . trim(substr($operator, 0, -4)) . ' :' . $bind1 . ' AND :' . $bind2;
+            $query->whereRaw($sql, [], 'AND');
+            return;
+        }
+        $bind = $query->bindValue($this->normalizeTimeValue($query, $field, $value), $bindType);
+        $sql = $quoted . ' ' . trim(substr($operator, 0, 2)) . ' :' . $bind;
+        $query->whereRaw($sql, [], 'AND');
+    }
+
+    // 普通字段直接走 ORM；中文/非ASCII字段使用已校验的标识符表达式并保持值绑定。
+    private function applyCondition($query, $field, $operator, $value)
+    {
+        if (!$this->needsQuotedField($field)) {
+            $query->where($field, $operator, $value);
+            return;
+        }
+        $normalized = strtoupper(trim((string)$operator));
+        if (in_array($normalized, ['> TIME', '< TIME', '>= TIME', '<= TIME', 'BETWEEN TIME', 'NOT BETWEEN TIME'], true)) {
+            $this->applyTimeCondition($query, $field, $normalized, $value);
+            return;
+        }
+        if ($value === null) {
+            if ($normalized === '=' || $normalized === 'NULL') {
+                $operator = 'NULL';
+            } elseif ($normalized === '<>' || $normalized === 'NOT NULL' || $normalized === 'NOTNULL') {
+                $operator = 'NOTNULL';
+            }
+            $value = '';
+        }
+        $query->whereFieldRaw($this->quoteField($field), $operator, $value);
+    }
+
+    // 组合搜索单独分组，避免 OR 影响其他筛选条件。
+    private function applyKeyword($query, $fields, $word)
+    {
+        $pattern = '%' . $word . '%';
+        if (!$this->needsQuotedField($fields)) {
+            $query->where($fields, 'like', $pattern);
+            return;
+        }
+        $query->where(function ($group) use ($fields, $pattern) {
+            $logic = strpos($fields, '|') !== false ? 'OR' : 'AND';
+            foreach (preg_split('/[|&]/', $fields) as $field) {
+                $group->whereFieldRaw($this->quoteField($field), 'LIKE', $pattern, $logic);
+            }
+        });
     }
 
     /**
@@ -337,24 +498,23 @@ class SelectPage
      */
     protected function buildSearchWhere(array $words, $andor, $showField, $searchField, array $custom)
     {
-        return function ($query) use ($words, $andor, $showField, $searchField, $custom) {
-            $words = array_filter(array_unique($words));
+        return function ($query) use ($words, $searchField, $custom) {
             if (count($words) == 1) {
-                $query->where($searchField, 'like', '%' . reset($words) . '%');
+                $this->applyKeyword($query, $searchField, reset($words));
             } elseif ($words) {
                 $query->where(function ($query) use ($words, $searchField) {
                     foreach ($words as $word) {
                         $query->whereOr(function ($query) use ($word, $searchField) {
-                            $query->where($searchField, 'like', "%{$word}%");
+                            $this->applyKeyword($query, $searchField, $word);
                         });
                     }
                 });
             }
             foreach ($custom as $field => $condition) {
                 if (is_array($condition)) {
-                    $query->where($field, $condition[0], $condition[1]);
+                    $this->applyCondition($query, $field, $condition[0], $condition[1]);
                 } else {
-                    $query->where($field, '=', $condition);
+                    $this->applyCondition($query, $field, '=', $condition);
                 }
             }
         };
@@ -458,5 +618,69 @@ class SelectPage
         }
 
         return [];
+    }
+
+    /**
+     * 解析服务端允许输出的字段：显式声明时仅限声明字段，通配时覆盖真实表字段与模型追加字段
+     * @return array
+     */
+    protected function resolveDisplayFields()
+    {
+        if ($this->selectpageFields == '*') {
+            return array_values(array_unique(array_merge($this->allowedFields, $this->resolveModelAppendFields())));
+        }
+        $fields = [];
+        foreach ($this->resolveSelectpageFields() as $field) {
+            if (is_scalar($field)) {
+                $field = strtolower(trim((string)$field));
+                if ($field !== '') {
+                    $fields[] = $field;
+                }
+            }
+        }
+
+        return array_values(array_unique($fields));
+    }
+
+    /**
+     * 读取模型服务端声明的追加显示字段（小写），兼容 TP8 原生 getOption('append') 与 TP6 属性声明
+     * @return array
+     */
+    protected function resolveModelAppendFields()
+    {
+        if (!($this->model instanceof Model)) {
+            return [];
+        }
+        $append = null;
+        if (method_exists($this->model, 'getOption')) {
+            try {
+                $option = $this->model->getOption('append', []);
+                if (is_array($option)) {
+                    $append = $option;
+                }
+            } catch (\Throwable $e) {
+                $append = null;
+            }
+        }
+        if ($append === null) {
+            try {
+                $property = new \ReflectionProperty($this->model, 'append');
+                $property->setAccessible(true);
+                $append = $property->getValue($this->model);
+            } catch (\Throwable $e) {
+                return [];
+            }
+        }
+        if (!is_array($append)) {
+            return [];
+        }
+        $fields = [];
+        foreach ($append as $field) {
+            if (is_string($field) && $field !== '') {
+                $fields[] = strtolower($field);
+            }
+        }
+
+        return $fields;
     }
 }

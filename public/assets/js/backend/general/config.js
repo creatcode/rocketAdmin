@@ -115,7 +115,13 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                 }, function (index) {
                     Backend.api.ajax({
                         url: "general.config/del",
-                        data: {name: $(that).data("name")}
+                        data: {name: $(that).data("name"), __token_config_delete__: $('input[name="__token_config_delete__"]').val()},
+                        complete: function (xhr) {
+                            var token = xhr.getResponseHeader('__token__');
+                            if (token) {
+                                $('input[name="__token_config_delete__"]').val(token);
+                            }
+                        }
                     }, function () {
                         $(that).closest("tr").remove();
                         Layer.close(index);

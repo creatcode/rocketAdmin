@@ -20,6 +20,8 @@ class Common extends Api
 
     public function initialize()
     {
+        // 图片生成和邮件校验复用同一浏览器会话，其他 API 继续无状态运行。
+        $this->middleware[\app\common\middleware\SessionInit::class] = ['only' => ['captcha']];
 
         if ($this->request->server('HTTP_ORIGIN')) {
             header('Access-Control-Expose-Headers: __token__'); //跨域让客户端获取到
@@ -27,9 +29,6 @@ class Common extends Api
         //跨域检测
         check_cors_request();
 
-        if (!$this->request->cookie('PHPSESSID') && $this->request->server("HTTP_SID")) {
-            Config::set(['id' => $this->request->server("HTTP_SID")], 'session');
-        }
         parent::initialize();
     }
 

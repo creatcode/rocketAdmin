@@ -227,6 +227,7 @@ class TenantBackend extends BackendBase
             $tenantConfig = \app\tenant\model\TenantConfig::getValues($this->auth->getShopId());
             $site['name'] = $tenantConfig['name'] ?? $site['name'];
         }
+        $site['version'] = $this->assetVersion((string)($site['version'] ?? ''));
 
         $upload = \app\common\model\Config::upload();
 

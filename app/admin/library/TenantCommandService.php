@@ -21,45 +21,6 @@ class TenantCommandService
         'min'  => \app\admin\tenantcommand\Min::class,
     ];
 
-    /** 禁止 CRUD 使用的平台及租户系统表与历史表 */
-    protected const BLOCKED_TABLES = [
-        'admin',
-        'admin_log',
-        'addon',
-        'attachment',
-        'auth_group',
-        'auth_group_access',
-        'auth_rule',
-        'category',
-        'command',
-        'config',
-        'ems',
-        'sms',
-        'system_group',
-        'system_group_data',
-        'tenant_command',
-        'tenant',
-        'tenant_auth_group',
-        'tenant_auth_group_access',
-        'tenant_auth_rule',
-        'tenant_attachment',
-        'tenant_category',
-        'tenant_config',
-        'tenant_config_group',
-        'tenant_log',
-        'tenant_package',
-        'tenant_package_rule',
-        'tenant_rule_grant',
-        'tenant_service_log',
-        'tenant_shop',
-        'tenant_value',
-        'user',
-        'user_group',
-        'user_rule',
-        'user_score_log',
-        'user_token',
-    ];
-
     /** 禁止租户 CRUD 覆盖的保留控制器路径（首级目录） */
     protected const RESERVED_CONTROLLER_DIRS = ['auth', 'general', 'user', 'tenant'];
 
@@ -172,14 +133,9 @@ class TenantCommandService
         }
         self::assertSafeArgv($argv);
         $command = 'php think tenant:' . $type . ($argv ? ' ' . implode(' ', $argv) : '');
-        if (strlen($command) > 1500) {
-            throw new \InvalidArgumentException('命令参数过长');
-        }
         $storedParams = array_merge(['commandtype' => $type], $normalized);
         $encoded = self::encodeParams($storedParams);
-        if (strlen($encoded) > 1500) {
-            throw new \InvalidArgumentException('命令参数过长');
-        }
+        CommandRunner::assertHistorySize($command, $encoded);
         return [
             'type'        => $type,
             'params'      => $storedParams,
@@ -247,7 +203,7 @@ class TenantCommandService
         }
         $prefix = self::getPrefix();
         $base = ($prefix !== '' && stripos($value, $prefix) === 0) ? substr($value, strlen($prefix)) : $value;
-        if ($base === '' || in_array(strtolower($base), self::BLOCKED_TABLES, true)) {
+        if ($base === '' || CrudGuard::isSystemTable($base)) {
             throw new \InvalidArgumentException('不允许对该数据表执行租户命令');
         }
         return $value;
@@ -360,7 +316,8 @@ class TenantCommandService
         }
         $table = self::normalizeTableName($params['table']);
         $normalized = ['table' => $table];
-        $argv = ['--table=' . $table];
+        // 执行时锁定已校验 shop_id 的物理表，避免选中同名无前缀表。
+        $argv = ['--table=' . self::getPrefix() . self::stripTablePrefix($table)];
 
         $baseTable = self::stripTablePrefix($table);
         $controller = null;
@@ -374,7 +331,13 @@ class TenantCommandService
         }
         $model = null;
         if (array_key_exists('model', $params) && $params['model'] !== '' && $params['model'] !== null) {
-            $model = self::normalizeIdentifier($params['model'], 'model');
+            if (!is_string($params['model'])) {
+                throw new \InvalidArgumentException('参数 model 的值不正确');
+            }
+            $model = str_replace(['.', '\\'], '/', trim($params['model']));
+            if (strlen($model) > 150 || !preg_match('#^[a-zA-Z_][a-zA-Z0-9_]*(?:/[a-zA-Z_][a-zA-Z0-9_]*)*$#D', $model)) {
+                throw new \InvalidArgumentException('参数 model 的值不正确');
+            }
             if (self::isReservedModelName($model)) {
                 throw new \InvalidArgumentException('不允许覆盖租户系统模型');
             }
@@ -433,13 +396,12 @@ class TenantCommandService
             $relations = self::normalizeRelations($params['relation']);
             $normalized['relation'] = $relations;
             foreach ($relations as $relation) {
-                $argv[] = '--relation=' . $relation['relation'];
+                $argv[] = '--relation=' . self::getPrefix() . self::stripTablePrefix($relation['relation']);
                 $argv[] = '--relationmode=' . $relation['relationmode'];
                 $argv[] = '--relationforeignkey=' . $relation['relationforeignkey'];
                 $argv[] = '--relationprimarykey=' . $relation['relationprimarykey'];
-                if (!empty($relation['relationfields'])) {
-                    $argv[] = '--relationfields=' . implode(',', $relation['relationfields']);
-                }
+                // 控制台按下标配对，未选择字段的关联也需要占位。
+                $argv[] = '--relationfields=' . implode(',', $relation['relationfields']);
             }
         }
         if (array_key_exists('delete', $normalized) && $normalized['delete'] === 1) {
@@ -561,7 +523,10 @@ class TenantCommandService
         $argv = ['--module=' . $module, '--resource=' . $resource];
         if (array_key_exists('optimize', $params)) {
             $optimize = $params['optimize'];
-            if (!is_string($optimize) || !in_array($optimize, ['', 'none', 'uglify', 'closure'], true)) {
+            if ($optimize === 'closure') {
+                throw new \InvalidArgumentException('当前 Node 压缩器不支持 Closure，请重新选择 Uglify');
+            }
+            if (!is_string($optimize) || !in_array($optimize, ['', 'none', 'uglify'], true)) {
                 throw new \InvalidArgumentException('参数 optimize 的值不正确');
             }
             $normalized['optimize'] = $optimize;
@@ -769,6 +734,9 @@ class TenantCommandService
     protected static function assertSafeArgv(array $argv): void
     {
         foreach ($argv as $arg) {
+            if ($arg === '--relationfields=') {
+                continue;
+            }
             if (!is_string($arg) || !preg_match('/^--[a-z]+=[A-Za-z0-9_\/,\-]+$/', $arg)) {
                 throw new \InvalidArgumentException('命令参数不安全');
             }

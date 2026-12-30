@@ -39,6 +39,10 @@ class Menu extends Command
     protected function execute(Input $input, Output $output)
     {
         $this->model = new AuthRule();
+        $runtime = app()->getRuntimePath();
+        if (!is_dir($runtime) && !@mkdir($runtime, 0755, true) && !is_dir($runtime)) {
+            throw new Exception('无法创建菜单生成运行目录');
+        }
         $modulePath = app()->getBasePath() . 'tenant' . DIRECTORY_SEPARATOR;
         $controller = $input->getOption('controller') ?: '';
         if (!$controller) {
@@ -57,10 +61,11 @@ class Menu extends Command
                 foreach ($controller as $item) {
                     $controllerArr = explode('/', str_replace(['.', '\\'], '/', $item));
                     $item = implode('.', array_map([Str::class, 'snake'], $controllerArr));
-                    if ($equal) {
-                        $query->whereOr('name', '=', $item);
-                    } else {
-                        $query->whereOr('name', 'like', str_replace('_', '\\_', $item) . "%");
+                    $query->whereOr('name', '=', $item);
+                    if (!$equal) {
+                        // 只匹配本控制器下的操作，避免连带删除同名前缀的其他控制器。
+                        $pattern = str_replace(['_', '%'], ['\\_', '\\%'], $item);
+                        $query->whereOr('name', 'like', $pattern . '/%');
                     }
                 }
             })->select();
@@ -78,7 +83,7 @@ class Menu extends Command
                     throw new Exception("Operation is aborted!");
                 }
             }
-            AuthRule::destroy($ids);
+            TenantPermissionService::deleteUnusedRules($ids);
 
             Cache::delete('__tenant_menu__');
             $output->info("Delete Successed");
@@ -176,11 +181,7 @@ class Menu extends Command
         $classContent = str_replace("class " . $controllerArr[$key] . $classSuffix . " ", 'class ' . $uniqueName . ' ', $classContent);
         $classContent = preg_replace("/namespace\s(.*);/", 'namespace ' . __NAMESPACE__ . ";", $classContent);
 
-        $runtimeDir = rtrim(app()->getRuntimePath(), DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
-        if (!is_dir($runtimeDir)) {
-            @mkdir($runtimeDir, 0755, true);
-        }
-        $tempClassFile = $runtimeDir . $uniqueName . ".php";
+        $tempClassFile = app()->getRuntimePath() . $uniqueName . '.php';
         if (file_put_contents($tempClassFile, $classContent) === false) {
             throw new Exception('临时控制器文件写入失败');
         }
@@ -207,8 +208,7 @@ class Menu extends Command
             if (!$modelClass) {
                 throw new Exception("model class not found: {$matches[1][0]}");
             }
-            $model = new $modelClass();
-            if (in_array('trashed', get_class_methods($model))) {
+            if (in_array('trashed', get_class_methods($modelClass), true)) {
                 $withSofeDelete = true;
             }
         }
@@ -274,7 +274,11 @@ class Menu extends Command
         }
 
         $ruleArr = [];
+        $allowed = $reflector->getConstant('ALLOWED_ACTIONS');
         foreach ($methods as $m => $n) {
+            if ($n->isStatic() || (is_array($allowed) && !in_array(strtolower($n->name), $allowed, true))) {
+                continue;
+            }
             if (substr($n->name, 0, 2) == '__' || $n->name == 'initialize') {
                 continue;
             }

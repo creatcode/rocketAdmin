@@ -46,7 +46,11 @@ class Menu extends Command
     protected function execute(Input $input, Output $output)
     {
         $this->model = new AuthRule();
-        $adminPath = dirname(__DIR__) . DIRECTORY_SEPARATOR;
+        $runtime = app()->getRuntimePath();
+        if (!is_dir($runtime) && !@mkdir($runtime, 0755, true) && !is_dir($runtime)) {
+            throw new Exception('无法创建菜单生成运行目录');
+        }
+        $adminPath = app()->getBasePath() . 'admin' . DIRECTORY_SEPARATOR;
         //控制器名
         $controller = $input->getOption('controller') ?: '';
         if (!$controller) {
@@ -68,10 +72,11 @@ class Menu extends Command
                 foreach ($controller as $index => $item) {
                     $controllerArr = explode('/', str_replace(['.', '\\'], '/', $item));
                     $item = implode('.', array_map([Str::class, 'snake'], $controllerArr));
-                    if ($equal) {
-                        $query->whereOr('name', 'eq', $item);
-                    } else {
-                        $query->whereOr('name', 'like', str_replace('_', '\_', $item) . "%");
+                    $query->whereOr('name', '=', $item);
+                    if (!$equal) {
+                        // 只匹配本控制器下的操作，避免连带删除同名前缀的其他控制器。
+                        $pattern = str_replace(['_', '%'], ['\\_', '\\%'], $item);
+                        $query->whereOr('name', 'like', $pattern . '/%');
                     }
                 }
             })->select();
@@ -201,7 +206,7 @@ class Menu extends Command
         $classContent = preg_replace("/namespace\s(.*);/", 'namespace ' . __NAMESPACE__ . ";", $classContent);
 
         //临时的类文件
-        $tempClassFile = __DIR__ . DIRECTORY_SEPARATOR . $uniqueName . ".php";
+        $tempClassFile = app()->getRuntimePath() . $uniqueName . '.php';
         if (file_put_contents($tempClassFile, $classContent) === false) {
             throw new Exception('Cannot write temporary controller file');
         }
@@ -216,6 +221,7 @@ class Menu extends Command
         });
 
         //反射机制调用类的注释和方法名
+        require_once $tempClassFile;
         $reflector = new ReflectionClass($className);
 
         //只匹配公共的方法
@@ -229,7 +235,10 @@ class Menu extends Command
         preg_match_all($modelRegex, $classContent, $matches);
         if (isset($matches[1]) && isset($matches[1][0]) && $matches[1][0]) {
             $modelClass = $this->resolveModelClass($matches[1][0], $classContent);
-            if ($modelClass && in_array('trashed', get_class_methods($modelClass))) {
+            if (!$modelClass) {
+                throw new Exception("model class not found: {$matches[1][0]}");
+            }
+            if (in_array('trashed', get_class_methods($modelClass))) {
                 $withSofeDelete = true;
             }
         }
@@ -266,12 +275,19 @@ class Menu extends Command
             $controllerNameArr = array_map([Str::class, 'snake'], $controllerNameArr);
             //节点名统一使用点号形态：system.system_group
             $name = implode('.', $controllerNameArr);
+            $legacyName = implode('/', $controllerNameArr);
             $title = (!isset($controllerArr[$key]) ? $controllerTitle : '');
             // 仅一级菜单使用控制器图标，其余层级统一使用圆点图标
             $icon = $k === 0 ? $controllerIcon : 'fa fa-circle-o';
             $remark = (!isset($controllerArr[$key]) ? $controllerRemark : '');
             $title = $title ?: $v;
             $rulemodel = $this->model->where(['name' => $name])->find();
+            if (!$rulemodel && $legacyName !== $name) {
+                $rulemodel = $this->model->where(['name' => $legacyName])->find();
+                if ($rulemodel) {
+                    $rulemodel->save(['name' => $name]);
+                }
+            }
             if (!$rulemodel) {
                 $this->model
                     ->insert([
@@ -289,7 +305,11 @@ class Menu extends Command
             }
         }
         $ruleArr = [];
+        $allowed = $reflector->getConstant('ALLOWED_ACTIONS');
         foreach ($methods as $m => $n) {
+            if ($n->isStatic() || (is_array($allowed) && !in_array(strtolower($n->name), $allowed, true))) {
+                continue;
+            }
             //过滤特殊的类
             if (substr($n->name, 0, 2) == '__' || $n->name == 'initialize') {
                 continue;
@@ -314,9 +334,13 @@ class Menu extends Command
             $title = $comment ?: ucfirst($n->name);
 
             //获取主键，作为AuthRule更新依据
-            $id = $this->getAuthRulePK($name . "/" . strtolower($n->name));
+            $id = $this->getAuthRulePK($name . "/" . strtolower($n->name), $legacyName . "/" . strtolower($n->name));
 
-            $ruleArr[] = array('id' => $id, 'pid' => $pid, 'name' => $name . "/" . strtolower($n->name), 'icon' => 'fa fa-circle-o', 'title' => $title, 'ismenu' => 0, 'status' => 'normal');
+            $rule = ['id' => $id, 'pid' => $pid, 'name' => $name . "/" . strtolower($n->name), 'icon' => 'fa fa-circle-o', 'title' => $title, 'ismenu' => 0];
+            if (!$id) {
+                $rule['status'] = 'normal';
+            }
+            $ruleArr[] = $rule;
         }
         // 已有主键的规则更新，新增规则插入，避免重复生成菜单时主键冲突
         $this->model->saveAll($ruleArr);
@@ -328,12 +352,15 @@ class Menu extends Command
      * @param string $name 规则名称
      * @return int|null
      */
-    protected function getAuthRulePK($name)
+    protected function getAuthRulePK($name, $legacyName = '')
     {
         if (!empty($name)) {
             $id = $this->model
                 ->where('name', $name)
                 ->value('id');
+            if (!$id && $legacyName && $legacyName !== $name) {
+                $id = $this->model->where('name', $legacyName)->value('id');
+            }
             return $id ?: null;
         }
     }

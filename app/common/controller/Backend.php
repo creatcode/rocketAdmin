@@ -36,6 +36,12 @@ class Backend extends BackendBase
      */
     use \app\admin\library\traits\Backend;
 
+    /** 仅消费本次 POST 正文中的列表令牌，失效页面必须重新加载。 */
+    protected function checkListPostToken(string $name): void
+    {
+        $this->rotateListToken($name, true);
+    }
+
     public function initialize()
     {
         $modulename = $this->app->http->getName();
@@ -118,6 +124,7 @@ class Backend extends BackendBase
         $lang = preg_match("/^([a-zA-Z\-_]{2,10})\$/i", $lang) ? $lang : 'zh-cn';
 
         $site = Config::get("site");
+        $site['version'] = $this->assetVersion((string)($site['version'] ?? ''));
 
         $upload = \app\common\model\Config::upload();
 

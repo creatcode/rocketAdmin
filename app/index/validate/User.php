@@ -57,4 +57,10 @@ class User extends Validate
         'register' => ['username', 'password', 'email', 'mobile'],
         'changepwd' => ['oldpassword', 'newpassword', 'renewpassword'],
     ];
+
+    /** 登录场景：令牌由控制器按登录动作独立校验，保留账号与密码原规则 */
+    public function sceneLogin()
+    {
+        return $this->only(['account', 'password'])->remove('password', 'token');
+    }
 }

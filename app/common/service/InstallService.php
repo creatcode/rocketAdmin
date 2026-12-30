@@ -122,18 +122,21 @@ class InstallService
         $this->checkEnv();
         $this->validateInstallData($data);
         $envText = $this->prepareEnvFile($data);
+        $tokenUpdate = $this->prepareTokenKeyUpdate();
         $sql = file_get_contents($this->getSqlFile());
-        if ($sql === false || !preg_match('/^CREATE TABLE \x60([^\x60]*?)admin\x60/mi', $sql, $matches)) {
-            throw new Exception('安装 SQL 缺少管理员表结构');
+        $adminPrefix = $sql === false ? null : $this->extractSqlAdminPrefix($sql);
+        if ($adminPrefix === null || $adminPrefix === '') {
+            throw new Exception('安装 SQL 缺少带前缀的管理员表结构');
         }
-        $sql = str_replace("\x60" . $matches[1], "\x60" . $data['mysqlPrefix'], $sql);
+        $sql = str_replace("\x60" . $adminPrefix, "\x60" . $data['mysqlPrefix'], $sql);
+        InstallDatabase::assertDistinctTables(InstallDatabase::extractCreateTables($sql));
         $connection = $this->connectDatabase($data);
-        (new InstallDatabase())->import($connection->getPdo(), $data['mysqlDatabase'], $sql, function () use ($connection, $data, $envText) {
+        (new InstallDatabase())->import($connection->getPdo(), $data['mysqlDatabase'], $sql, function () use ($connection, $data, $envText, $tokenUpdate) {
             $connection->transaction(function () use ($connection, $data) {
                 $this->initializeAccounts($connection, $data);
                 $this->syncSiteConfig($connection, $data['siteName']);
             });
-            $this->refreshTokenKey();
+            (new InstallDatabase())->writeFile($tokenUpdate['file'], $tokenUpdate['content']);
             $this->writeEnvFile($envText);
             $this->writeLock($data);
         });
@@ -252,13 +255,414 @@ class InstallService
         (new InstallDatabase())->writeFile(root_path() . '.env', $envText);
     }
 
-    protected function refreshTokenKey(): void
+    /**
+     * 准备刷新后的令牌配置，校验通过后再返回待写入内容
+     */
+    protected function prepareTokenKeyUpdate(): array
     {
         $tokenConfigFile = config_path() . 'token.php';
-        $tokenConfig = include $tokenConfigFile;
-        $tokenConfig['key'] = Random::alnum(32);
+        $content = @file_get_contents($tokenConfigFile);
+        if ($content === false) {
+            throw new Exception('无法读取令牌配置文件');
+        }
 
-        (new InstallDatabase())->writeFile($tokenConfigFile, '<?php' . "\n\nreturn " . var_export_short($tokenConfig) . ";\n");
+        $key = Random::alnum(32);
+        $updated = $this->replaceTokenKey($content, $key);
+        if ($updated === null) {
+            throw new Exception('无法更新令牌密钥');
+        }
+
+        return ['file' => $tokenConfigFile, 'content' => $updated];
+    }
+
+    /**
+     * 刷新令牌密钥，保留配置文件中的动态读取表达式与其他内容
+     */
+    protected function refreshTokenKey(): void
+    {
+        $update = $this->prepareTokenKeyUpdate();
+        (new InstallDatabase())->writeFile($update['file'], $update['content']);
+    }
+
+    /**
+     * 仅替换返回数组中生效的令牌密钥默认值，保留动态 env 与原始格式
+     */
+    protected function replaceTokenKey(string $content, string $key): ?string
+    {
+        $located = $this->locateTokenKey($content);
+        if ($located === null) {
+            return null;
+        }
+        $literal = $this->encodePhpStringLiteral($key, $located['quote']);
+        $updated = substr($content, 0, $located['start']) . $literal . substr($content, $located['end']);
+        if ($this->extractTokenKey($updated) !== $key) {
+            return null;
+        }
+
+        return $updated;
+    }
+
+    /**
+     * 读取令牌配置中当前生效的默认密钥值
+     */
+    protected function extractTokenKey(string $content): ?string
+    {
+        $located = $this->locateTokenKey($content);
+        return $located === null ? null : $located['value'];
+    }
+
+    /**
+     * 通过词法分析定位返回数组中的 key 默认值字面量
+     */
+    protected function locateTokenKey(string $content): ?array
+    {
+        try {
+            $rawTokens = token_get_all($content, TOKEN_PARSE);
+        } catch (\Throwable $e) {
+            return null;
+        }
+
+        $offset = 0;
+        $significant = [];
+        $started = false;
+        $closed = false;
+        foreach ($rawTokens as $rawToken) {
+            if (is_array($rawToken)) {
+                $id = $rawToken[0];
+                $text = $rawToken[1];
+            } else {
+                $id = null;
+                $text = $rawToken;
+            }
+            $length = strlen($text);
+            $token = [
+                'id'    => $id,
+                'text'  => $text,
+                'start' => $offset,
+                'end'   => $offset + $length,
+            ];
+            $offset += $length;
+
+            if ($id === T_WHITESPACE || $id === T_COMMENT || $id === T_DOC_COMMENT) {
+                continue;
+            }
+            if ($id === T_INLINE_HTML) {
+                if (trim($text) !== '') {
+                    return null;
+                }
+                continue;
+            }
+            if ($id === T_OPEN_TAG) {
+                if ($started || $closed) {
+                    return null;
+                }
+                $started = true;
+                continue;
+            }
+            if (!$started || $closed) {
+                return null;
+            }
+            if ($id === T_CLOSE_TAG) {
+                $closed = true;
+            }
+            $significant[] = $token;
+        }
+
+        if (($significant[0]['id'] ?? null) === T_DECLARE
+            && preg_match('/^declare\(strict_types=[01]\);$/iD', implode('', array_column(array_slice($significant, 0, 7), 'text')))) {
+            $significant = array_slice($significant, 7);
+        }
+        if (!$started || empty($significant) || $significant[0]['id'] !== T_RETURN) {
+            return null;
+        }
+
+        $index = 1;
+        if (!isset($significant[$index])) {
+            return null;
+        }
+        $opener = $significant[$index];
+        if ($opener['id'] === null && $opener['text'] === '[') {
+            $closer = ']';
+            $index++;
+        } elseif ($opener['id'] === T_ARRAY) {
+            $index++;
+            if (!isset($significant[$index]) || $significant[$index]['id'] !== null || $significant[$index]['text'] !== '(') {
+                return null;
+            }
+            $closer = ')';
+            $index++;
+        } else {
+            return null;
+        }
+
+        $arrayStart = $index;
+        $depth = 0;
+        $closeIndex = null;
+        for ($i = $arrayStart, $total = count($significant); $i < $total; $i++) {
+            $token = $significant[$i];
+            if ($token['id'] !== null) {
+                continue;
+            }
+            $char = $token['text'];
+            if ($char === '[' || $char === '(' || $char === '{') {
+                $depth++;
+            } elseif ($char === ']' || $char === ')' || $char === '}') {
+                if ($depth === 0) {
+                    if ($char !== $closer) {
+                        return null;
+                    }
+                    $closeIndex = $i;
+                    break;
+                }
+                $depth--;
+            }
+        }
+        if ($closeIndex === null) {
+            return null;
+        }
+
+        $after = $closeIndex + 1;
+        if (isset($significant[$after]) && $significant[$after]['id'] === null && $significant[$after]['text'] === ';') {
+            $after++;
+        }
+        if (isset($significant[$after]) && $significant[$after]['id'] === T_CLOSE_TAG) {
+            $after++;
+        }
+        if ($after !== count($significant)) {
+            return null;
+        }
+
+        $entries = [];
+        $current = [];
+        $depth = 0;
+        for ($i = $arrayStart; $i < $closeIndex; $i++) {
+            $token = $significant[$i];
+            if ($token['id'] === null) {
+                $char = $token['text'];
+                if ($char === '[' || $char === '(' || $char === '{') {
+                    $depth++;
+                } elseif ($char === ']' || $char === ')' || $char === '}') {
+                    $depth--;
+                    if ($depth < 0) {
+                        return null;
+                    }
+                } elseif ($char === ',' && $depth === 0) {
+                    if (empty($current)) {
+                        return null;
+                    }
+                    $entries[] = $current;
+                    $current = [];
+                    continue;
+                }
+            }
+            $current[] = $token;
+        }
+        if ($depth !== 0) {
+            return null;
+        }
+        if (!empty($current)) {
+            $entries[] = $current;
+        }
+        if (empty($entries)) {
+            return null;
+        }
+
+        $located = null;
+        foreach ($entries as $entryTokens) {
+            $arrowIndex = null;
+            $depth = 0;
+            foreach ($entryTokens as $tokenIndex => $token) {
+                if ($token['id'] === null) {
+                    $char = $token['text'];
+                    if ($char === '[' || $char === '(' || $char === '{') {
+                        $depth++;
+                    } elseif ($char === ']' || $char === ')' || $char === '}') {
+                        $depth--;
+                    }
+                } elseif ($depth === 0 && $token['id'] === T_DOUBLE_ARROW) {
+                    if ($arrowIndex !== null) {
+                        return null;
+                    }
+                    $arrowIndex = $tokenIndex;
+                }
+            }
+            if ($arrowIndex === null || $arrowIndex === 0) {
+                return null;
+            }
+            $keyTokens = array_slice($entryTokens, 0, $arrowIndex);
+            if (count($keyTokens) !== 1 || $keyTokens[0]['id'] !== T_CONSTANT_ENCAPSED_STRING) {
+                return null;
+            }
+            $entryKey = $this->decodePhpStringLiteral($keyTokens[0]['text']);
+            if ($entryKey === null) {
+                return null;
+            }
+            if ($entryKey !== 'key') {
+                continue;
+            }
+            if ($located !== null) {
+                return null;
+            }
+            $located = $this->locateTokenKeyValue(array_slice($entryTokens, $arrowIndex + 1));
+            if ($located === null) {
+                return null;
+            }
+        }
+
+        return $located;
+    }
+
+    /**
+     * 定位 key 值中的静态字符串或 env() 默认参数字面量
+     */
+    protected function locateTokenKeyValue(array $valueTokens): ?array
+    {
+        if (count($valueTokens) === 1 && $valueTokens[0]['id'] === T_CONSTANT_ENCAPSED_STRING) {
+            $token = $valueTokens[0];
+            $value = $this->decodePhpStringLiteral($token['text']);
+            if ($value === null) {
+                return null;
+            }
+            return [
+                'start' => $token['start'],
+                'end'   => $token['end'],
+                'quote' => substr($token['text'], 0, 1),
+                'value' => $value,
+            ];
+        }
+
+        $count = count($valueTokens);
+        if ($count < 4) {
+            return null;
+        }
+        if ($valueTokens[0]['id'] !== T_STRING || strtolower($valueTokens[0]['text']) !== 'env') {
+            return null;
+        }
+        if ($valueTokens[1]['id'] !== null || $valueTokens[1]['text'] !== '(') {
+            return null;
+        }
+        $depth = 0;
+        $closeIndex = null;
+        for ($i = 1; $i < $count; $i++) {
+            $token = $valueTokens[$i];
+            if ($token['id'] !== null) {
+                continue;
+            }
+            $char = $token['text'];
+            if ($char === '(' || $char === '[' || $char === '{') {
+                $depth++;
+            } elseif ($char === ')' || $char === ']' || $char === '}') {
+                $depth--;
+                if ($depth === 0) {
+                    if ($char !== ')') {
+                        return null;
+                    }
+                    $closeIndex = $i;
+                    break;
+                }
+            }
+        }
+        if ($closeIndex !== $count - 1) {
+            return null;
+        }
+
+        $args = [];
+        $current = [];
+        $depth = 0;
+        for ($i = 2; $i < $closeIndex; $i++) {
+            $token = $valueTokens[$i];
+            if ($token['id'] === null) {
+                $char = $token['text'];
+                if ($char === '(' || $char === '[' || $char === '{') {
+                    $depth++;
+                } elseif ($char === ')' || $char === ']' || $char === '}') {
+                    $depth--;
+                    if ($depth < 0) {
+                        return null;
+                    }
+                } elseif ($char === ',' && $depth === 0) {
+                    if (empty($current)) {
+                        return null;
+                    }
+                    $args[] = $current;
+                    $current = [];
+                    continue;
+                }
+            }
+            $current[] = $token;
+        }
+        if ($depth !== 0) {
+            return null;
+        }
+        if (!empty($current)) {
+            $args[] = $current;
+        }
+        if (count($args) !== 2) {
+            return null;
+        }
+        foreach ($args as $argTokens) {
+            if (count($argTokens) !== 1 || $argTokens[0]['id'] !== T_CONSTANT_ENCAPSED_STRING) {
+                return null;
+            }
+        }
+        $envName = $this->decodePhpStringLiteral($args[0][0]['text']);
+        if ($envName === null || $envName === '') {
+            return null;
+        }
+        $defaultToken = $args[1][0];
+        $value = $this->decodePhpStringLiteral($defaultToken['text']);
+        if ($value === null) {
+            return null;
+        }
+
+        return [
+            'start' => $defaultToken['start'],
+            'end'   => $defaultToken['end'],
+            'quote' => substr($defaultToken['text'], 0, 1),
+            'value' => $value,
+        ];
+    }
+
+    /**
+     * 解析 PHP 字符串字面量内容
+     */
+    protected function decodePhpStringLiteral(string $literal): ?string
+    {
+        if (strlen($literal) < 2) {
+            return null;
+        }
+        $quote = $literal[0];
+        if (($quote !== "'" && $quote !== '"') || substr($literal, -1) !== $quote) {
+            return null;
+        }
+        $inner = substr($literal, 1, -1);
+        if ($quote === "'") {
+            $result = '';
+            $length = strlen($inner);
+            for ($i = 0; $i < $length; $i++) {
+                if ($inner[$i] === '\\' && $i + 1 < $length && ($inner[$i + 1] === '\\' || $inner[$i + 1] === "'")) {
+                    $result .= $inner[++$i];
+                } else {
+                    $result .= $inner[$i];
+                }
+            }
+            return $result;
+        }
+
+        // 双引号转义可能产生相同的 PHP 数组键，无法确认时拒绝改写。
+        return strpos($inner, '\\') === false ? $inner : null;
+    }
+
+    /**
+     * 按原引号风格编码 PHP 字符串字面量
+     */
+    protected function encodePhpStringLiteral(string $value, string $quote): string
+    {
+        if ($quote === "'") {
+            return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
+        }
+
+        return '"' . str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $value) . '"';
     }
 
     protected function initializeAccounts($connection, array $data): void
@@ -332,6 +736,9 @@ class InstallService
 
     protected function replaceDatabaseEnv(string $content, array $values): string
     {
+        // BOM 不属于首行的段名或键名，匹配前暂时移出，回读前原样恢复。
+        $bom = substr($content, 0, 3) === "\xEF\xBB\xBF" ? "\xEF\xBB\xBF" : '';
+        $content = substr($content, strlen($bom));
         $values = array_map('strval', $values);
         foreach ($values as $key => $value) {
             if (strpbrk($value, "\r\n\0") !== false) {
@@ -341,6 +748,9 @@ class InstallService
 
         $newline = strpos($content, "\r\n") === false ? "\n" : "\r\n";
         $pattern = '/(^\h*\[DATABASE\]\h*(?:[;#][^\r\n]*)?(?:\r?\n|\z))([\s\S]*?)(?=^\h*\[|\z)/mi';
+        if (preg_match_all($pattern, $content) > 1) {
+            throw new Exception('数据库配置段重复：DATABASE');
+        }
         if (!preg_match($pattern, $content)) {
             $content .= ($content === '' || substr($content, -1) === "\n" ? '' : $newline) . '[DATABASE]' . $newline;
         }
@@ -349,10 +759,16 @@ class InstallService
             $header = $matches[1];
             $section = $matches[2];
             foreach ($values as $key => $value) {
+                if (preg_match('/^\h*' . preg_quote($key, '/') . '\h*\[/mi', $section)) {
+                    throw new Exception('数据库配置必须为标量：' . $key);
+                }
                 $encoded = '"' . $value . '"';
                 $section = preg_replace_callback('/^(\h*' . $key . '\h*=\h*)[^\r\n]*/mi', function ($line) use ($encoded) {
                     return $line[1] . $encoded;
                 }, $section, -1, $count);
+                if ($count > 1) {
+                    throw new Exception('数据库配置重复：' . $key);
+                }
                 if ($count === 0) {
                     if ($section !== '' && substr($section, -1) !== "\n") {
                         $section .= $newline;
@@ -363,13 +779,145 @@ class InstallService
             return $header . (substr($header, -1) === "\n" ? '' : $newline) . $section;
         }, $content);
 
-        $parsed = parse_ini_string($content, true, INI_SCANNER_RAW);
-        $database = is_array($parsed) ? (array_change_key_case($parsed, CASE_UPPER)['DATABASE'] ?? []) : [];
-        if (!is_array($database) || array_diff_assoc($values, array_change_key_case($database, CASE_UPPER))) {
+        $content = $bom . $content;
+        $this->assertDatabaseEnvRoundTrip($content, $values);
+
+        return $content;
+    }
+
+    /**
+     * 校验生成配置经框架 Env 读取后与提交值完全一致且无覆盖冲突
+     */
+    protected function assertDatabaseEnvRoundTrip(string $content, array $values): void
+    {
+        $parsed = @parse_ini_string($content, true, INI_SCANNER_RAW);
+        if (!is_array($parsed)) {
             throw new Exception('数据库配置无法正确写入');
         }
 
-        return $content;
+        $keyMap = $this->getDatabaseEnvKeyMap();
+        $targetKeys = [];
+        foreach ($values as $key => $value) {
+            if (!isset($keyMap[$key])) {
+                throw new Exception('数据库配置无法正确写入');
+            }
+            $envKey = strtoupper(str_replace('.', '_', $keyMap[$key]));
+            $targetKeys[$envKey] = $key;
+        }
+
+        $occurrences = [];
+        foreach ($parsed as $section => $entries) {
+            $sectionName = strtoupper((string)$section);
+            if (is_array($entries)) {
+                foreach ($entries as $entryKey => $entryValue) {
+                    $flatKey = $sectionName . '_' . strtoupper((string)$entryKey);
+                    if (isset($targetKeys[$flatKey])) {
+                        $occurrences[$flatKey] = ($occurrences[$flatKey] ?? 0) + 1;
+                    }
+                }
+            } elseif (isset($targetKeys[$sectionName])) {
+                $occurrences[$sectionName] = ($occurrences[$sectionName] ?? 0) + 1;
+            }
+        }
+
+        $sentinel = new \stdClass();
+        $env = new \think\Env();
+        foreach ($targetKeys as $envKey => $submittedKey) {
+            if (($occurrences[$envKey] ?? 0) !== 1) {
+                throw new Exception('数据库配置存在冲突或缺失：' . $submittedKey);
+            }
+            $env->set($envKey, $sentinel);
+        }
+        $env->set($parsed);
+        foreach ($targetKeys as $envKey => $submittedKey) {
+            if ($env->get($keyMap[$submittedKey], $sentinel) !== $values[$submittedKey]) {
+                throw new Exception('数据库配置无法无损生效：' . $submittedKey);
+            }
+        }
+    }
+
+    /**
+     * 返回数据库配置提交键与 config/database.php 读取键的映射
+     */
+    protected function getDatabaseEnvKeyMap(): array
+    {
+        return [
+            'TYPE'     => 'database.type',
+            'HOSTNAME' => 'database.hostname',
+            'DATABASE' => 'database.database',
+            'USERNAME' => 'database.username',
+            'PASSWORD' => 'database.password',
+            'HOSTPORT' => 'database.hostport',
+            'CHARSET'  => 'database.charset',
+            'PREFIX'   => 'database.prefix',
+        ];
+    }
+
+    /**
+     * 提取安装 SQL 中管理员表的表前缀
+     */
+    protected function extractSqlAdminPrefix(string $sql): ?string
+    {
+        // 优先按唯一完整平台核心表组合识别，兼容无前缀附属表并避免误认 tenant_admin。
+        $tables = InstallDatabase::extractCreateTables($sql);
+        $coreTables = ['admin', 'user', 'auth_rule'];
+        $matches = [];
+        foreach ($tables as $table) {
+            foreach ($coreTables as $core) {
+                if (strcasecmp(substr($table, -strlen($core)), $core) !== 0) {
+                    continue;
+                }
+                $prefix = substr($table, 0, -strlen($core));
+                $matches[$prefix][$core] = true;
+            }
+        }
+        $complete = [];
+        foreach ($matches as $prefix => $present) {
+            if (count($present) === count($coreTables)) {
+                $complete[$prefix] = true;
+            }
+        }
+        if (count($complete) > 1) {
+            return null;
+        }
+        if (count($complete) === 1) {
+            $prefix = (string)array_key_first($complete);
+            $length = strlen($prefix);
+            foreach ($tables as $table) {
+                if (strncasecmp($table, $prefix, $length) === 0 && strncmp($table, $prefix, $length) !== 0) {
+                    return null;
+                }
+                if (strcasecmp(substr($table, -5), 'admin') === 0 && strpos($table, $prefix) !== 0) {
+                    return null;
+                }
+            }
+            return $prefix;
+        }
+
+        $prefixes = [];
+        foreach ($tables as $table) {
+            if (strcasecmp(substr($table, -5), 'admin') !== 0) {
+                continue;
+            }
+            if (strcasecmp(substr($table, -12), 'tenant_admin') === 0) {
+                continue;
+            }
+            $prefix = substr($table, 0, -5);
+            $prefixes[$prefix] = true;
+        }
+        if (count($prefixes) !== 1) {
+            return null;
+        }
+
+        // 旧脚本缺少完整核心表时，也必须保证所有同前缀表可被区分大小写的替换命中。
+        $prefix = (string)array_key_first($prefixes);
+        $length = strlen($prefix);
+        foreach ($tables as $table) {
+            if (strncasecmp($table, $prefix, $length) === 0 && strncmp($table, $prefix, $length) !== 0) {
+                return null;
+            }
+        }
+        return $prefix;
     }
 
     protected function getSqlFile(): string

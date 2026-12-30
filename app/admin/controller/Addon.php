@@ -3,6 +3,7 @@
 namespace app\admin\controller;
 
 use app\admin\service\AddonCompat;
+use app\admin\service\AddonPolicy;
 use app\common\controller\Backend;
 use creatcode\easyaddons\addons\AddonException;
 use creatcode\easyaddons\addons\Service;
@@ -19,6 +20,12 @@ use think\facade\Db;
  */
 class Addon extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = [
+        'index', 'online', 'config', 'install', 'uninstall', 'state',
+        'local', 'upgrade', 'testdata', 'downloaded', 'get_table_list',
+    ];
+
     protected $model = null;
     protected $noNeedRight = ['get_table_list'];
 
@@ -61,7 +68,7 @@ class Addon extends Backend
         $list = [];
         foreach ($this->readSource()['plugins'] as $item) {
             $name = (string)($item['name'] ?? '');
-            if (!preg_match('/^[a-zA-Z0-9]+$/', $name)) {
+            if (!AddonPolicy::allows($name)) {
                 continue;
             }
             if ($search !== '' && stripos($name, $search) === false
@@ -195,6 +202,7 @@ class Addon extends Backend
             ];
             $tmpFile = $this->downloadFromSource($name, (string)$version);
             //解压前体检，有问题时先让用户确认
+            AddonPolicy::checkPackage($tmpFile, $name);
             $report = $this->checkPackage($tmpFile);
             $needConfirm = (bool)$report && !$this->request->post('skipcheck');
             if (!$needConfirm) {
@@ -307,8 +315,12 @@ class Addon extends Backend
             ];
             //解压前体检，有问题时先让用户确认
             $realPath = $file ? $file->getRealPath() : '';
-            $report = $realPath ? $this->checkPackage($realPath) : null;
-            if ($realPath && !$this->isCompatible((string)($this->readAddonInfoQuiet($realPath)['compatible'] ?? ''))) {
+            if (!$realPath) {
+                throw new Exception(__('No file upload or server upload limit exceeded'));
+            }
+            AddonPolicy::checkPackage($realPath);
+            $report = $this->checkPackage($realPath);
+            if (!$this->isCompatible((string)($this->readAddonInfoQuiet($realPath)['compatible'] ?? ''))) {
                 $report = $report ?: ['files' => 0, 'errors' => 0, 'warnings' => 0, 'issues' => []];
                 $report['undeclared'] = true;
             }
@@ -360,6 +372,7 @@ class Addon extends Backend
             ];
             $tmpFile = $this->downloadFromSource($name, (string)$version);
             //解压前体检，有问题时先让用户确认
+            AddonPolicy::checkPackage($tmpFile, $name);
             $report = $this->checkPackage($tmpFile);
             $needConfirm = (bool)$report && !$this->request->post('skipcheck');
             if (!$needConfirm) {
@@ -651,9 +664,10 @@ class Addon extends Backend
         return $info === false ? [] : (parse_ini_string($info) ?: []);
     }
 
+    /** 拒绝无效或内置的插件标识。 */
     protected function checkAddonName($name)
     {
-        if (!is_string($name) || !preg_match('/^[a-zA-Z0-9]+$/', $name)) {
+        if (!AddonPolicy::allows($name)) {
             $this->error(__('Addon name incorrect'));
         }
     }

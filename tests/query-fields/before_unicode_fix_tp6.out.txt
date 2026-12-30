@@ -1,0 +1,11 @@
+FAIL: Config get_fields_list 中文表返回精确字段列表 [Invalid parameters]
+FAIL: Config get_fields_list 拒绝未知或非法表名 'im_not_exists' [kind=1, msg=, expected=Invalid parameters]
+FAIL: Config get_fields_list 拒绝未知或非法表名 'im_unlisted' [kind=1, msg=, expected=Invalid parameters]
+FAIL: Config get_fields_list 拒绝未知或非法表名 'im_item
+' [kind=1, msg=, expected=Invalid parameters]
+FAIL: Config selectpage 中文表下拉搜索成功 [Invalid parameters]
+FAIL: Config selectpage 中文表主键回填按传入顺序返回 [Invalid parameters]
+FAIL: Config selectpage 拒绝未知字段 [kind='return', msg=, expected=Invalid parameters]
+FAIL: Config selectpage 拒绝未知主键 [kind='return', msg=, expected=Invalid parameters]
+FAIL: Config selectpage 拒绝元数据未登记表 [kind='return', msg=, expected=Invalid parameters]
+PASS: 72, FAIL: 9

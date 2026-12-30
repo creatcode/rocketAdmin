@@ -74,12 +74,32 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
             });
 
             //清除缓存
+            var wipecacheConfig = Config.wipecache || {};
+            var wipecacheTokenName = typeof wipecacheConfig.tokenName === 'string' ? wipecacheConfig.tokenName : '';
+            var wipecacheToken = typeof wipecacheConfig.token === 'string' ? wipecacheConfig.token : '';
+            var wipecachePending = false;
             $(document).on('click', "ul.wipecache li a,a.wipecache", function () {
+                if (wipecachePending) {
+                    return false;
+                }
+                var data = { type: $(this).data("type") };
+                if (wipecacheTokenName !== '') {
+                    data[wipecacheTokenName] = wipecacheToken;
+                }
+                wipecachePending = true;
                 $.ajax({
                     url: 'ajax/wipecache',
+                    type: 'POST',
                     dataType: 'json',
-                    data: { type: $(this).data("type") },
+                    data: data,
                     cache: false,
+                    complete: function (xhr) {
+                        var token = xhr && xhr.getResponseHeader ? xhr.getResponseHeader('__token__') : null;
+                        if (token) {
+                            wipecacheToken = token;
+                        }
+                        wipecachePending = false;
+                    },
                     success: function (ret) {
                         if (ret.hasOwnProperty("code")) {
                             var msg = ret.hasOwnProperty("msg") && ret.msg != "" ? ret.msg : "";
@@ -204,8 +224,15 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
                 });
             }
 
-            //这一行需要放在点击左侧链接事件之前
-            var addtabs = Config.referer ? sessionStorage.getItem("addtabs") : null;
+            //这一行需要放在点击左侧链接事件之前；存储不可用时静默降级，避免中断后续初始化
+            var addtabs = null;
+            if (Config.referer) {
+                try {
+                    addtabs = sessionStorage.getItem("addtabs");
+                } catch (e) {
+                    addtabs = null;
+                }
+            }
 
             //绑定tabs事件,如果需要点击强制刷新iframe,则请将iframeForceRefresh置为true,iframeForceRefreshTable只强制刷新表格
             nav.addtabs({ iframeHeight: "100%", iframeForceRefresh: false, iframeForceRefreshTable: true, nav: nav });
@@ -351,7 +378,12 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
                 $("[data-menu='show-submenu']").prop('checked', true);
             }
 
-            var sidebarExpandOnHover = localStorage.getItem('sidebarExpandOnHover');
+            var sidebarExpandOnHover = null;
+            try {
+                sidebarExpandOnHover = localStorage.getItem('sidebarExpandOnHover');
+            } catch (e) {
+                sidebarExpandOnHover = null;
+            }
             if (sidebarExpandOnHover == '1') {
                 //需等AdminLTE在DOM ready时执行_init()定义pushMenu后才能触发,否则生产模式下模块加载过快会报错
                 $(function () {
@@ -394,24 +426,54 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
                 var idleLimit = Config.autoLogout * 1000,
                     idleTimer,
                     lastActive = Date.now(),
-                    lastReset = 0;
+                    lastReset = 0,
+                    logoutSent = false;
 
                 // 注销会话并跳转登录页，退出原因由登录页展示（同源跳转 sessionStorage 可保留）
                 var doLogout = function () {
+                    if (logoutSent) {
+                        return;
+                    }
+                    logoutSent = true;
                     var logoutUrl = Backend.api.fixurl('index/logout');
-                    //获取当前 Token 后提交 POST，不能停留在需要手工确认的 GET 退出页
-                    $.get(logoutUrl, function (html) {
-                        var form = $('<div>').append($.parseHTML(html)).find('#logout_submit');
-                        if (form.length) {
-                            sessionStorage.setItem('idleLogoutNotice', '1');
-                            form.attr({action: logoutUrl, method: 'post'}).hide().appendTo(document.body);
-                            form.get(0).submit();
-                        } else {
-                            location.href = Backend.api.fixurl('index/login');
-                        }
-                    }).fail(function () {
+                    var loginUrl = Backend.api.fixurl('index/login');
+                    //失败或异常一律落到退出确认页，不提前写入退出原因提示
+                    var toConfirm = function () {
                         location.href = logoutUrl;
-                    });
+                    };
+                    //拉取 GET 确认页获取模板当次下发的 __token__，再向固定同源退出地址 AJAX POST
+                    $.get(logoutUrl, function (html) {
+                        var form = typeof html === 'string' ? $('<div>').append($.parseHTML(html)).find('#logout-form') : $();
+                        var token = form.find('input[name="__token__"]').val() || '';
+                        if (!form.length || !token) {
+                            //无表单或缺令牌（如会话已失效被跳转）时落到安全确认页，不误报已退出
+                            toConfirm();
+                            return;
+                        }
+                        try {
+                            $.ajax({
+                                url: logoutUrl,
+                                type: 'POST',
+                                dataType: 'json',
+                                data: { __token__: token },
+                                cache: false,
+                                success: function (ret) {
+                                    if (ret && ret.code === 1) {
+                                        try {
+                                            sessionStorage.setItem('idleLogoutNotice', '1');
+                                        } catch (e) {
+                                        }
+                                        location.href = loginUrl;
+                                    } else {
+                                        toConfirm();
+                                    }
+                                },
+                                error: toConfirm
+                            });
+                        } catch (e) {
+                            toConfirm();
+                        }
+                    }).fail(toConfirm);
                 };
 
                 // 按墙钟剩余量定时：定时器在标签页被冻结/挂起（Chrome Freeze、移动端切 App）期间不执行，
@@ -479,16 +541,24 @@ define(['jquery', 'bootstrap', 'backend', 'addtabs', 'adminlte', 'form'], functi
 
         },
         login: function () {
-            // 超时自动退出后在登录页说明原因
-            if (sessionStorage.getItem('idleLogoutNotice')) {
-                sessionStorage.removeItem('idleLogoutNotice');
-                Layer.alert(__('Logged out automatically due to inactivity'), {
-                    icon: 7,
-                    title: __('Session timeout')
-                });
+            // 超时自动退出后在登录页说明原因（sessionStorage 不可用时静默跳过提示）
+            try {
+                if (sessionStorage.getItem('idleLogoutNotice')) {
+                    sessionStorage.removeItem('idleLogoutNotice');
+                    Layer.alert(__('Logged out automatically due to inactivity'), {
+                        icon: 7,
+                        title: __('Session timeout')
+                    });
+                }
+            } catch (e) {
             }
 
-            var lastlogin = localStorage.getItem("lastlogin");
+            var lastlogin = null;
+            try {
+                lastlogin = localStorage.getItem("lastlogin");
+            } catch (e) {
+                lastlogin = null;
+            }
             if (lastlogin) {
                 lastlogin = JSON.parse(lastlogin);
                 $("#profile-img").attr("src", Backend.api.cdnurl(lastlogin.avatar));

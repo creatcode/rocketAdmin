@@ -7,6 +7,12 @@ namespace app\common\model\traits;
  */
 trait UserIdentity
 {
+    /** 未填写生日时写入 NULL，兼容严格模式 DATE 字段。 */
+    public function setBirthdayAttr($value)
+    {
+        return $value === '' ? null : $value;
+    }
+
     public function setEmailAttr($value)
     {
         return $value === '' ? null : $value;

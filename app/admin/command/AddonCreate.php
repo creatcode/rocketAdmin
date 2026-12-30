@@ -2,6 +2,7 @@
 
 namespace app\admin\command;
 
+use app\admin\service\AddonPolicy;
 use think\console\Command;
 use think\console\Input;
 use think\console\input\Argument;
@@ -43,8 +44,8 @@ class AddonCreate extends Command
     protected function execute(Input $input, Output $output)
     {
         $name = (string)$input->getArgument('name');
-        if (!preg_match('/^[a-zA-Z0-9]+$/', $name)) {
-            throw new Exception('Addon name can only contain letters and numbers');
+        if (!AddonPolicy::allows($name)) {
+            throw new Exception('插件标识只能包含字母和数字，且不能使用内置名称');
         }
         $name = strtolower($name);
         $title = (string)($input->getOption('title') ?: $name);

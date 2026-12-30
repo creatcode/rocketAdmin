@@ -2,6 +2,7 @@
 
 namespace app\admin\command;
 
+use app\admin\service\AddonPolicy;
 use think\console\Command;
 use think\console\Input;
 use think\console\input\Option;
@@ -37,7 +38,7 @@ class AddonManifest extends Command
             $zipInfo = $this->readZipInfo($zipFile);
             $pluginName = (string)($zipInfo['name'] ?? '');
             $version = (string)($zipInfo['version'] ?? '');
-            if ($pluginName === '' || $version === '') {
+            if (!AddonPolicy::allows($pluginName) || $version === '') {
                 $output->warning('Skip invalid package: ' . basename($zipFile));
                 continue;
             }

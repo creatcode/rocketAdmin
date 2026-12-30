@@ -10,6 +10,7 @@ use creatcode\easyaddons\addons\Service;
  *
  * @icon   fa fa-cube
  * @remark 租户后台不开放插件管理，插件生命周期与配置统一在总后台处理。
+ * @internal
  */
 class Addon extends TenantBackend
 {

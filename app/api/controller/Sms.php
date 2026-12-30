@@ -25,8 +25,7 @@ class Sms extends Api
     public function send()
     {
         $mobile = $this->request->post("mobile");
-        $event = $this->request->post("event");
-        $event = $event ?: 'register';
+        $event = $this->request->post('event', 'register');
         if (!UserVerify::isEvent($event)) {
             $this->error(__('事件名称错误'));
         }
@@ -67,12 +66,14 @@ class Sms extends Api
     public function check()
     {
         $mobile = $this->request->post("mobile");
-        $event = $this->request->post("event");
-        $event = $event ?: 'register';
+        $event = $this->request->post('event', 'register');
         if (!UserVerify::isEvent($event)) {
             $this->error(__('事件名称错误'));
         }
         $captcha = $this->request->post("captcha");
+        if (!is_scalar($captcha) || (string)$captcha === '') {
+            $this->error(__('Captcha is incorrect'));
+        }
 
         if (!UserVerify::isMobile($mobile)) {
             $this->error(__('手机号不正确'));

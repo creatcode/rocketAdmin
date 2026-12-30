@@ -1,0 +1,335 @@
+[PASS] admin_login 模板保留 __token__ 隐藏字段
+[PASS] admin_login 令牌为64位安全随机十六进制值
+[PASS] admin_login 令牌写入自身独立会话键
+[PASS] admin_logout 模板保留 __token__ 隐藏字段
+[PASS] admin_logout 令牌为64位安全随机十六进制值
+[PASS] admin_logout 令牌写入自身独立会话键
+[PASS] tenant_login 模板保留 __token__ 隐藏字段
+[PASS] tenant_login 令牌为64位安全随机十六进制值
+[PASS] tenant_login 令牌写入自身独立会话键
+[PASS] tenant_logout 模板保留 __token__ 隐藏字段
+[PASS] tenant_logout 令牌为64位安全随机十六进制值
+[PASS] tenant_logout 令牌写入自身独立会话键
+[PASS] member_login 模板保留 __token__ 隐藏字段
+[PASS] member_login 令牌为64位安全随机十六进制值
+[PASS] member_login 令牌写入自身独立会话键
+[PASS] member_logout 模板保留 __token__ 隐藏字段
+[PASS] member_logout 令牌为64位安全随机十六进制值
+[PASS] member_logout 令牌写入自身独立会话键
+[PASS] 六表单令牌两两不同
+[PASS] 交替打开六个表单后各自令牌均未被覆盖
+[PASS] 登录退出表单渲染不触碰默认 __token__
+[PASS] admin_login 使用自有令牌登录成功
+[PASS] admin_login 保留登录后事件
+[PASS] admin_login 成功不覆盖其他尚未提交的表单令牌
+[PASS] admin_login 成功令牌重放 拒绝且无副作用
+[PASS] tenant_login 使用自有令牌登录成功
+[PASS] tenant_login 保留登录后事件
+[PASS] tenant_login 成功不覆盖其他尚未提交的表单令牌
+[PASS] tenant_login 成功令牌重放 拒绝且无副作用
+[PASS] member_login 使用自有令牌登录成功
+[PASS] member_login 成功不覆盖其他尚未提交的表单令牌
+[PASS] member_login 成功令牌重放 拒绝且无副作用
+[PASS] admin_logout 使用自有令牌退出成功
+[PASS] admin_logout 保留平台退出日志与事件
+[PASS] tenant_logout 使用自有令牌退出成功
+[PASS] tenant_logout 保留租户退出日志与事件
+[PASS] member_logout 使用自有令牌退出成功
+[PASS] 交错提交登录退出后默认 __token__ 保持不变
+[PASS] admin_login 重新打开刷新自有令牌
+[PASS] admin_login 同表单旧令牌重放 拒绝且无副作用
+[PASS] admin_login 同表单失败刷新后可重试提交成功
+[PASS] tenant_login 重新打开刷新自有令牌
+[PASS] tenant_login 同表单旧令牌重放 拒绝且无副作用
+[PASS] tenant_login 同表单失败刷新后可重试提交成功
+[PASS] member_login 重新打开刷新自有令牌
+[PASS] member_login 同表单旧令牌重放 拒绝且无副作用
+[PASS] member_login 同表单失败刷新后可重试提交成功
+[PASS] admin_logout 重新打开刷新自有令牌
+[PASS] admin_logout 同表单旧令牌重放 拒绝且无副作用
+[PASS] admin_logout 同表单失败刷新后可重试提交成功
+[PASS] tenant_logout 重新打开刷新自有令牌
+[PASS] tenant_logout 同表单旧令牌重放 拒绝且无副作用
+[PASS] tenant_logout 同表单失败刷新后可重试提交成功
+[PASS] member_logout 重新打开刷新自有令牌
+[PASS] member_logout 同表单旧令牌重放 拒绝且无副作用
+[PASS] member_logout 同表单失败刷新后可重试提交成功
+[PASS] admin_login 令牌用于 admin_logout 拒绝且无副作用
+[PASS] admin_logout 拒绝后刷新目标动作令牌
+[PASS] admin_login->admin_logout 其余表单令牌与默认令牌不变
+[PASS] admin_login 令牌用于 tenant_login 拒绝且无副作用
+[PASS] tenant_login 拒绝后刷新目标动作令牌
+[PASS] admin_login->tenant_login 其余表单令牌与默认令牌不变
+[PASS] admin_login 令牌用于 tenant_logout 拒绝且无副作用
+[PASS] tenant_logout 拒绝后刷新目标动作令牌
+[PASS] admin_login->tenant_logout 其余表单令牌与默认令牌不变
+[PASS] admin_login 令牌用于 member_login 拒绝且无副作用
+[PASS] member_login 拒绝后刷新目标动作令牌
+[PASS] admin_login->member_login 其余表单令牌与默认令牌不变
+[PASS] admin_login 令牌用于 member_logout 拒绝且无副作用
+[PASS] member_logout 拒绝后刷新目标动作令牌
+[PASS] admin_login->member_logout 其余表单令牌与默认令牌不变
+[PASS] admin_logout 令牌用于 admin_login 拒绝且无副作用
+[PASS] admin_login 拒绝后刷新目标动作令牌
+[PASS] admin_logout->admin_login 其余表单令牌与默认令牌不变
+[PASS] admin_logout 令牌用于 tenant_login 拒绝且无副作用
+[PASS] tenant_login 拒绝后刷新目标动作令牌
+[PASS] admin_logout->tenant_login 其余表单令牌与默认令牌不变
+[PASS] admin_logout 令牌用于 tenant_logout 拒绝且无副作用
+[PASS] tenant_logout 拒绝后刷新目标动作令牌
+[PASS] admin_logout->tenant_logout 其余表单令牌与默认令牌不变
+[PASS] admin_logout 令牌用于 member_login 拒绝且无副作用
+[PASS] member_login 拒绝后刷新目标动作令牌
+[PASS] admin_logout->member_login 其余表单令牌与默认令牌不变
+[PASS] admin_logout 令牌用于 member_logout 拒绝且无副作用
+[PASS] member_logout 拒绝后刷新目标动作令牌
+[PASS] admin_logout->member_logout 其余表单令牌与默认令牌不变
+[PASS] tenant_login 令牌用于 admin_login 拒绝且无副作用
+[PASS] admin_login 拒绝后刷新目标动作令牌
+[PASS] tenant_login->admin_login 其余表单令牌与默认令牌不变
+[PASS] tenant_login 令牌用于 admin_logout 拒绝且无副作用
+[PASS] admin_logout 拒绝后刷新目标动作令牌
+[PASS] tenant_login->admin_logout 其余表单令牌与默认令牌不变
+[PASS] tenant_login 令牌用于 tenant_logout 拒绝且无副作用
+[PASS] tenant_logout 拒绝后刷新目标动作令牌
+[PASS] tenant_login->tenant_logout 其余表单令牌与默认令牌不变
+[PASS] tenant_login 令牌用于 member_login 拒绝且无副作用
+[PASS] member_login 拒绝后刷新目标动作令牌
+[PASS] tenant_login->member_login 其余表单令牌与默认令牌不变
+[PASS] tenant_login 令牌用于 member_logout 拒绝且无副作用
+[PASS] member_logout 拒绝后刷新目标动作令牌
+[PASS] tenant_login->member_logout 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 令牌用于 admin_login 拒绝且无副作用
+[PASS] admin_login 拒绝后刷新目标动作令牌
+[PASS] tenant_logout->admin_login 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 令牌用于 admin_logout 拒绝且无副作用
+[PASS] admin_logout 拒绝后刷新目标动作令牌
+[PASS] tenant_logout->admin_logout 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 令牌用于 tenant_login 拒绝且无副作用
+[PASS] tenant_login 拒绝后刷新目标动作令牌
+[PASS] tenant_logout->tenant_login 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 令牌用于 member_login 拒绝且无副作用
+[PASS] member_login 拒绝后刷新目标动作令牌
+[PASS] tenant_logout->member_login 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 令牌用于 member_logout 拒绝且无副作用
+[PASS] member_logout 拒绝后刷新目标动作令牌
+[PASS] tenant_logout->member_logout 其余表单令牌与默认令牌不变
+[PASS] member_login 令牌用于 admin_login 拒绝且无副作用
+[PASS] admin_login 拒绝后刷新目标动作令牌
+[PASS] member_login->admin_login 其余表单令牌与默认令牌不变
+[PASS] member_login 令牌用于 admin_logout 拒绝且无副作用
+[PASS] admin_logout 拒绝后刷新目标动作令牌
+[PASS] member_login->admin_logout 其余表单令牌与默认令牌不变
+[PASS] member_login 令牌用于 tenant_login 拒绝且无副作用
+[PASS] tenant_login 拒绝后刷新目标动作令牌
+[PASS] member_login->tenant_login 其余表单令牌与默认令牌不变
+[PASS] member_login 令牌用于 tenant_logout 拒绝且无副作用
+[PASS] tenant_logout 拒绝后刷新目标动作令牌
+[PASS] member_login->tenant_logout 其余表单令牌与默认令牌不变
+[PASS] member_login 令牌用于 member_logout 拒绝且无副作用
+[PASS] member_logout 拒绝后刷新目标动作令牌
+[PASS] member_login->member_logout 其余表单令牌与默认令牌不变
+[PASS] member_logout 令牌用于 admin_login 拒绝且无副作用
+[PASS] admin_login 拒绝后刷新目标动作令牌
+[PASS] member_logout->admin_login 其余表单令牌与默认令牌不变
+[PASS] member_logout 令牌用于 admin_logout 拒绝且无副作用
+[PASS] admin_logout 拒绝后刷新目标动作令牌
+[PASS] member_logout->admin_logout 其余表单令牌与默认令牌不变
+[PASS] member_logout 令牌用于 tenant_login 拒绝且无副作用
+[PASS] tenant_login 拒绝后刷新目标动作令牌
+[PASS] member_logout->tenant_login 其余表单令牌与默认令牌不变
+[PASS] member_logout 令牌用于 tenant_logout 拒绝且无副作用
+[PASS] tenant_logout 拒绝后刷新目标动作令牌
+[PASS] member_logout->tenant_logout 其余表单令牌与默认令牌不变
+[PASS] member_logout 令牌用于 member_login 拒绝且无副作用
+[PASS] member_login 拒绝后刷新目标动作令牌
+[PASS] member_logout->member_login 其余表单令牌与默认令牌不变
+[PASS] 后开租户登录令牌提交平台登录 拒绝且无副作用
+[PASS] 跨用拒绝不破坏租户令牌
+[PASS] 默认__token__用于admin_login 拒绝且无副作用
+[PASS] admin_login 拒绝默认令牌后默认键保持不变
+[PASS] 默认__token__用于admin_logout 拒绝且无副作用
+[PASS] admin_logout 拒绝默认令牌后默认键保持不变
+[PASS] 默认__token__用于tenant_login 拒绝且无副作用
+[PASS] tenant_login 拒绝默认令牌后默认键保持不变
+[PASS] 默认__token__用于tenant_logout 拒绝且无副作用
+[PASS] tenant_logout 拒绝默认令牌后默认键保持不变
+[PASS] 默认__token__用于member_login 拒绝且无副作用
+[PASS] member_login 拒绝默认令牌后默认键保持不变
+[PASS] 默认__token__用于member_logout 拒绝且无副作用
+[PASS] member_logout 拒绝默认令牌后默认键保持不变
+[PASS] admin_login 缺失POST体令牌 拒绝且无副作用
+[PASS] admin_login 缺失令牌失败后刷新令牌
+[PASS] admin_login 缺失 其余表单令牌与默认令牌不变
+[PASS] admin_login 仅查询串令牌 拒绝且无副作用
+[PASS] admin_login 查询串 其余表单令牌与默认令牌不变
+[PASS] admin_login 仅正确请求头令牌 拒绝且无副作用
+[PASS] admin_login 仅请求头 其余表单令牌与默认令牌不变
+[PASS] admin_login 错误体令牌+正确请求头 拒绝且无副作用
+[PASS] admin_login 错误体头 其余表单令牌与默认令牌不变
+[PASS] admin_login 数组格式令牌 拒绝且无副作用
+[PASS] admin_logout 缺失POST体令牌 拒绝且无副作用
+[PASS] admin_logout 缺失令牌失败后刷新令牌
+[PASS] admin_logout 缺失 其余表单令牌与默认令牌不变
+[PASS] admin_logout 仅查询串令牌 拒绝且无副作用
+[PASS] admin_logout 查询串 其余表单令牌与默认令牌不变
+[PASS] admin_logout 仅正确请求头令牌 拒绝且无副作用
+[PASS] admin_logout 仅请求头 其余表单令牌与默认令牌不变
+[PASS] admin_logout 错误体令牌+正确请求头 拒绝且无副作用
+[PASS] admin_logout 错误体头 其余表单令牌与默认令牌不变
+[PASS] admin_logout 数组格式令牌 拒绝且无副作用
+[PASS] tenant_login 缺失POST体令牌 拒绝且无副作用
+[PASS] tenant_login 缺失令牌失败后刷新令牌
+[PASS] tenant_login 缺失 其余表单令牌与默认令牌不变
+[PASS] tenant_login 仅查询串令牌 拒绝且无副作用
+[PASS] tenant_login 查询串 其余表单令牌与默认令牌不变
+[PASS] tenant_login 仅正确请求头令牌 拒绝且无副作用
+[PASS] tenant_login 仅请求头 其余表单令牌与默认令牌不变
+[PASS] tenant_login 错误体令牌+正确请求头 拒绝且无副作用
+[PASS] tenant_login 错误体头 其余表单令牌与默认令牌不变
+[PASS] tenant_login 数组格式令牌 拒绝且无副作用
+[PASS] tenant_logout 缺失POST体令牌 拒绝且无副作用
+[PASS] tenant_logout 缺失令牌失败后刷新令牌
+[PASS] tenant_logout 缺失 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 仅查询串令牌 拒绝且无副作用
+[PASS] tenant_logout 查询串 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 仅正确请求头令牌 拒绝且无副作用
+[PASS] tenant_logout 仅请求头 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 错误体令牌+正确请求头 拒绝且无副作用
+[PASS] tenant_logout 错误体头 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 数组格式令牌 拒绝且无副作用
+[PASS] member_login 缺失POST体令牌 拒绝且无副作用
+[PASS] member_login 缺失令牌失败后刷新令牌
+[PASS] member_login 缺失 其余表单令牌与默认令牌不变
+[PASS] member_login 仅查询串令牌 拒绝且无副作用
+[PASS] member_login 查询串 其余表单令牌与默认令牌不变
+[PASS] member_login 仅正确请求头令牌 拒绝且无副作用
+[PASS] member_login 仅请求头 其余表单令牌与默认令牌不变
+[PASS] member_login 错误体令牌+正确请求头 拒绝且无副作用
+[PASS] member_login 错误体头 其余表单令牌与默认令牌不变
+[PASS] member_login 数组格式令牌 拒绝且无副作用
+[PASS] member_logout 缺失POST体令牌 拒绝且无副作用
+[PASS] member_logout 缺失令牌失败后刷新令牌
+[PASS] member_logout 缺失 其余表单令牌与默认令牌不变
+[PASS] member_logout 仅查询串令牌 拒绝且无副作用
+[PASS] member_logout 查询串 其余表单令牌与默认令牌不变
+[PASS] member_logout 仅正确请求头令牌 拒绝且无副作用
+[PASS] member_logout 仅请求头 其余表单令牌与默认令牌不变
+[PASS] member_logout 错误体令牌+正确请求头 拒绝且无副作用
+[PASS] member_logout 错误体头 其余表单令牌与默认令牌不变
+[PASS] member_logout 数组格式令牌 拒绝且无副作用
+[PASS] admin_login 错误令牌失败 拒绝且无副作用
+[PASS] admin_login 失败响应返回并保存刷新令牌
+[PASS] admin_login 失败刷新不触碰默认 __token__
+[PASS] admin_login 凭据错误仍保留原认证错误信息
+[PASS] admin_login 凭据错误后刷新令牌
+[PASS] admin_login 刷新后旧令牌重放 拒绝且无副作用
+[PASS] admin_login 使用刷新令牌重试登录成功
+[PASS] admin_logout 错误令牌失败 拒绝且无副作用
+[PASS] admin_logout 失败响应返回并保存刷新令牌
+[PASS] admin_logout 失败刷新不触碰默认 __token__
+[PASS] admin_logout 使用刷新令牌重试退出成功
+[PASS] admin_logout 退出成功后旧令牌重放 拒绝且无副作用
+[PASS] tenant_login 错误令牌失败 拒绝且无副作用
+[PASS] tenant_login 失败响应返回并保存刷新令牌
+[PASS] tenant_login 失败刷新不触碰默认 __token__
+[PASS] tenant_login 凭据错误仍保留原认证错误信息
+[PASS] tenant_login 凭据错误后刷新令牌
+[PASS] tenant_login 刷新后旧令牌重放 拒绝且无副作用
+[PASS] tenant_login 使用刷新令牌重试登录成功
+[PASS] tenant_logout 错误令牌失败 拒绝且无副作用
+[PASS] tenant_logout 失败响应返回并保存刷新令牌
+[PASS] tenant_logout 失败刷新不触碰默认 __token__
+[PASS] tenant_logout 使用刷新令牌重试退出成功
+[PASS] tenant_logout 退出成功后旧令牌重放 拒绝且无副作用
+[PASS] member_login 错误令牌失败 拒绝且无副作用
+[PASS] member_login 失败响应返回并保存刷新令牌
+[PASS] member_login 失败刷新不触碰默认 __token__
+[PASS] member_login 凭据错误仍保留原认证错误信息
+[PASS] member_login 凭据错误后刷新令牌
+[PASS] member_login 刷新后旧令牌重放 拒绝且无副作用
+[PASS] member_login 使用刷新令牌重试登录成功
+[PASS] member_logout 错误令牌失败 拒绝且无副作用
+[PASS] member_logout 失败响应返回并保存刷新令牌
+[PASS] member_logout 失败刷新不触碰默认 __token__
+[PASS] member_logout 使用刷新令牌重试退出成功
+[PASS] member_logout 退出成功后旧令牌重放 拒绝且无副作用
+[PASS] admin_login GET 仅返回表单不提交
+[PASS] admin_login GET 表单令牌与独立会话键一致
+[PASS] admin_login GET 其余表单令牌与默认令牌不变
+[PASS] admin_login 原始POST+有效GET不提交
+[PASS] admin_login 原始POST+覆盖头GET不提交
+[PASS] admin_login 原始GET+有效POST不提交
+[PASS] admin_login 原始GET+覆盖头POST不提交
+[PASS] admin_logout GET 仅返回表单不提交
+[PASS] admin_logout GET 表单令牌与独立会话键一致
+[PASS] admin_logout GET 其余表单令牌与默认令牌不变
+[PASS] admin_logout 原始POST+有效GET不提交
+[PASS] admin_logout 原始POST+覆盖头GET不提交
+[PASS] admin_logout 原始GET+有效POST不提交
+[PASS] admin_logout 原始GET+覆盖头POST不提交
+[PASS] tenant_login GET 仅返回表单不提交
+[PASS] tenant_login GET 表单令牌与独立会话键一致
+[PASS] tenant_login GET 其余表单令牌与默认令牌不变
+[PASS] tenant_login 原始POST+有效GET不提交
+[PASS] tenant_login 原始POST+覆盖头GET不提交
+[PASS] tenant_login 原始GET+有效POST不提交
+[PASS] tenant_login 原始GET+覆盖头POST不提交
+[PASS] tenant_logout GET 仅返回表单不提交
+[PASS] tenant_logout GET 表单令牌与独立会话键一致
+[PASS] tenant_logout GET 其余表单令牌与默认令牌不变
+[PASS] tenant_logout 原始POST+有效GET不提交
+[PASS] tenant_logout 原始POST+覆盖头GET不提交
+[PASS] tenant_logout 原始GET+有效POST不提交
+[PASS] tenant_logout 原始GET+覆盖头POST不提交
+[PASS] member_login GET 仅返回表单不提交
+[PASS] member_login GET 表单令牌与独立会话键一致
+[PASS] member_login GET 其余表单令牌与默认令牌不变
+[PASS] member_login 原始POST+有效GET不提交
+[PASS] member_login 原始POST+覆盖头GET不提交
+[PASS] member_login 原始GET+有效POST不提交
+[PASS] member_login 原始GET+覆盖头POST不提交
+[PASS] member_logout GET 仅返回表单不提交
+[PASS] member_logout GET 表单令牌与独立会话键一致
+[PASS] member_logout GET 其余表单令牌与默认令牌不变
+[PASS] member_logout 原始POST+有效GET不提交
+[PASS] member_logout 原始POST+覆盖头GET不提交
+[PASS] member_logout 原始GET+有效POST不提交
+[PASS] member_logout 原始GET+覆盖头POST不提交
+[PASS] admin_login 保留用户名长度验证规则
+[PASS] admin_login 表单验证失败刷新令牌
+[PASS] admin_login 保留密码长度验证规则
+[PASS] admin_login 保留验证码必填验证规则
+[PASS] admin_login 保留已登录状态判断
+[PASS] tenant_login 保留用户名长度验证规则
+[PASS] tenant_login 表单验证失败刷新令牌
+[PASS] tenant_login 保留密码长度验证规则
+[PASS] tenant_login 保留验证码必填验证规则
+[PASS] tenant_login 保留已登录状态判断
+[PASS] 会员登录保留账号长度验证规则
+[PASS] 会员登录验证失败刷新令牌
+[PASS] 会员登录保留密码长度验证规则
+[PASS] 会员登录保留已登录状态判断
+[PASS] 会员退出缺少 Referer 被拒绝
+[PASS] 会员退出跨站 Referer 被拒绝
+[PASS] admin_login 正常流程不改写默认 __token__
+[PASS] tenant_login 正常流程不改写默认 __token__
+[PASS] member_login 正常流程不改写默认 __token__
+[PASS] admin_logout 正常流程不改写默认 __token__
+[PASS] tenant_logout 正常流程不改写默认 __token__
+[PASS] member_logout 正常流程不改写默认 __token__
+[PASS] 默认 __token__ 仍可供注册/改密表单校验
+[PASS] 改密验证场景默认令牌校验保持可用
+[PASS] 注册模板仍使用默认 token_field
+[PASS] 改密模板仍使用默认 token_field
+[PASS] app/admin/view/index/login.html 使用固定 __token__ 字段
+[PASS] app/admin/view/index/logout.html 使用固定 __token__ 字段
+[PASS] app/tenant/view/index/login.html 使用固定 __token__ 字段
+[PASS] app/tenant/view/index/logout.html 使用固定 __token__ 字段
+[PASS] app/index/view/user/login.html 使用固定 __token__ 字段
+[PASS] app/index/view/user/logout.html 使用固定 __token__ 字段
+[PASS] 验证器保留注册/改密字段的 token 规则
+[PASS] app\admin\controller\Index 不公开控制器令牌方法
+[PASS] app\tenant\controller\Index 不公开控制器令牌方法
+[PASS] app\index\controller\User 不公开控制器令牌方法
+TOTAL: 334, FAILED: 0

@@ -1,0 +1,159 @@
+=== 回收站真实删除 destroy 隔离回归测试 ===
+PASS  A1 平台后台 post 缺失 ids：返回错误
+PASS  A1 平台后台 post 缺失 ids：软删记录未被清空
+PASS  A1 平台后台 post 缺失 ids：正常记录保留
+PASS  A1 平台后台 post ids 空字符串：返回错误
+PASS  A1 平台后台 post ids 空字符串：软删记录未被清空
+PASS  A1 平台后台 post ids 空字符串：正常记录保留
+PASS  A1 平台后台 post ids null：返回错误
+PASS  A1 平台后台 post ids null：软删记录未被清空
+PASS  A1 平台后台 post ids null：正常记录保留
+PASS  A1 平台后台 post ids 仅逗号：返回错误
+PASS  A1 平台后台 post ids 仅逗号：软删记录未被清空
+PASS  A1 平台后台 post ids 仅逗号：正常记录保留
+PASS  A1 平台后台 post ids 空数组：返回错误
+PASS  A1 平台后台 post ids 空数组：软删记录未被清空
+PASS  A1 平台后台 post ids 空数组：正常记录保留
+PASS  A1 平台后台 post ids 全空元素数组：返回错误
+PASS  A1 平台后台 post ids 全空元素数组：软删记录未被清空
+PASS  A1 平台后台 post ids 全空元素数组：正常记录保留
+PASS  A1 平台后台 post ids 为 0：返回错误
+PASS  A1 平台后台 post ids 为 0：软删记录未被清空
+PASS  A1 平台后台 post ids 为 0：正常记录保留
+PASS  A1 平台后台 post ids 非法字符串：返回错误
+PASS  A1 平台后台 post ids 非法字符串：软删记录未被清空
+PASS  A1 平台后台 post ids 非法字符串：正常记录保留
+PASS  A1 平台后台 post ids 纯空格：返回错误
+PASS  A1 平台后台 post ids 纯空格：软删记录未被清空
+PASS  A1 平台后台 post ids 纯空格：正常记录保留
+PASS  A1 平台后台 路由参数空字符串且无 post：返回错误
+PASS  A1 平台后台 路由参数空字符串且无 post：软删记录未被清空
+PASS  A1 平台后台 路由参数空字符串且无 post：正常记录保留
+PASS  A1 平台后台 路由参数 null 且无 post：返回错误
+PASS  A1 平台后台 路由参数 null 且无 post：软删记录未被清空
+PASS  A1 平台后台 路由参数 null 且无 post：正常记录保留
+PASS  A1 平台后台 路由参数空数组且无 post：返回错误
+PASS  A1 平台后台 路由参数空数组且无 post：软删记录未被清空
+PASS  A1 平台后台 路由参数空数组且无 post：正常记录保留
+PASS  A2 平台后台 GET 请求被拒绝
+PASS  A2 平台后台 GET 请求无删除
+PASS  A3.1 平台后台单条合法删除成功
+PASS  A3.2 平台后台单条仅删除目标软删记录
+PASS  A3.3 平台后台逗号批删成功
+PASS  A3.4 平台后台批删只清理目标软删记录
+PASS  A3.5 平台后台 POST 数组批删成功
+PASS  A3.6 平台后台 POST 数组批删范围正确
+PASS  A3.7 平台后台路由数组参数批删成功
+PASS  A3.8 平台后台路由数组参数批删范围正确
+PASS  A3.9 平台后台 destroy 不删除未软删记录
+PASS  A3.10 平台后台 destroy 不存在 ID 无副作用
+PASS  A4.1 平台后台自定义主键单删成功
+PASS  A4.2 平台后台自定义主键只删目标
+PASS  A4.3 平台后台自定义主键批删只清理软删目标
+PASS  A4.4 平台后台自定义主键缺失 ID 不全删
+PASS  A5.1 personal 范围批删成功
+PASS  A5.2 personal 范围只删除本人记录
+PASS  A5.3 personal 范围无法删除他人记录
+PASS  A5.4 auth 子管理员范围批删成功
+PASS  A5.5 auth 范围只删除子管理员记录
+PASS  A6.1 平台后台删除异常返回失败
+PASS  A6.2 平台后台删除异常整体回滚
+PASS  T1 租户后台 post 缺失 ids：返回错误
+PASS  T1 租户后台 post 缺失 ids：记录全部保留
+PASS  T1 租户后台 post ids 空字符串：返回错误
+PASS  T1 租户后台 post ids 空字符串：记录全部保留
+PASS  T1 租户后台 post ids null：返回错误
+PASS  T1 租户后台 post ids null：记录全部保留
+PASS  T1 租户后台 post ids 仅逗号：返回错误
+PASS  T1 租户后台 post ids 仅逗号：记录全部保留
+PASS  T1 租户后台 post ids 空数组：返回错误
+PASS  T1 租户后台 post ids 空数组：记录全部保留
+PASS  T1 租户后台 post ids 全空元素数组：返回错误
+PASS  T1 租户后台 post ids 全空元素数组：记录全部保留
+PASS  T1 租户后台 post ids 为 0：返回错误
+PASS  T1 租户后台 post ids 为 0：记录全部保留
+PASS  T1 租户后台 post ids 非法字符串：返回错误
+PASS  T1 租户后台 post ids 非法字符串：记录全部保留
+PASS  T1 租户后台 post ids 纯空格：返回错误
+PASS  T1 租户后台 post ids 纯空格：记录全部保留
+PASS  T1 租户后台 路由参数空字符串且无 post：返回错误
+PASS  T1 租户后台 路由参数空字符串且无 post：记录全部保留
+PASS  T1 租户后台 路由参数 null 且无 post：返回错误
+PASS  T1 租户后台 路由参数 null 且无 post：记录全部保留
+PASS  T1 租户后台 路由参数空数组且无 post：返回错误
+PASS  T1 租户后台 路由参数空数组且无 post：记录全部保留
+PASS  T2 租户后台 GET 请求被拒绝且无删除
+PASS  T3.1 租户后台范围批删成功
+PASS  T3.2 租户后台只删本店本人软删记录
+PASS  T3.3 租户后台无法删除其他店铺记录
+PASS  T3.4 租户后台无法删除同店他人记录
+PASS  T3.5 租户超管批删成功
+PASS  T3.6 租户范围仍限制为当前店铺软删记录
+PASS  T3.7 租户后台数组单删成功
+PASS  T3.8 租户后台单删只删除目标
+PASS  T4.1 租户后台自定义主键批删只清理软删目标
+PASS  T4.2 租户后台自定义主键缺失 ID 不全删
+PASS  T5.1 租户后台删除异常返回失败
+PASS  T5.2 租户后台删除异常整体回滚
+PASS  M1 真实ORM元数据：数字主键类型为整型
+PASS  M2 真实ORM元数据：自定义主键类型为字符串
+PASS  M3 真实ORM元数据：名为 id 的字符串主键类型为字符串
+FAIL  A7 平台后台 嵌套数组单独：明确拒绝且无警告
+FAIL  A7 平台后台 嵌套数组单独：无任何写入
+FAIL  A7 平台后台 嵌套空数组单独：明确拒绝且无警告
+PASS  A7 平台后台 嵌套空数组单独：无任何写入
+FAIL  A7 平台后台 嵌套数组混合批次：明确拒绝且无警告
+FAIL  A7 平台后台 嵌套数组混合批次：无任何写入
+FAIL  A7 平台后台 嵌套关联数组混合：明确拒绝且无警告
+FAIL  A7 平台后台 嵌套关联数组混合：无任何写入
+FAIL  A8 平台后台 数字主键带后缀字符串：明确拒绝
+FAIL  A8 平台后台 数字主键带后缀字符串：不绑定到其他记录
+FAIL  A8 平台后台 数字主键小数形式：明确拒绝
+FAIL  A8 平台后台 数字主键小数形式：不绑定到其他记录
+FAIL  A8 平台后台 数字主键科学计数：明确拒绝
+FAIL  A8 平台后台 数字主键科学计数：不绑定到其他记录
+FAIL  A8 平台后台 数字主键前导零：明确拒绝
+FAIL  A8 平台后台 数字主键前导零：不绑定到其他记录
+PASS  A8 平台后台 数字主键负数：明确拒绝
+PASS  A8 平台后台 数字主键负数：不绑定到其他记录
+FAIL  A8.6 平台后台 合法与带后缀混合批次整批拒绝
+PASS  A9.1 平台后台 id 为字符串主键时带后缀值可精确删除
+PASS  A9.2 平台后台 字符串主键仅删除精确目标
+FAIL  A10.1 平台后台 路由字符串 0 不回退 POST
+FAIL  A10.2 平台后台 路由整数 0 不回退 POST
+FAIL  A10.3 平台后台 路由空字符串不回退 POST
+FAIL  A10.4 平台后台 路由空数组不回退 POST
+FAIL  A10.5 平台后台 路由 null 时取 POST 删除
+PASS  A10.6 平台后台 有效路由参数优先于 POST
+FAIL  A11.1 平台后台 模型删除返回 false 明确失败
+FAIL  A11.2 平台后台 模型删除返回 false 时部分删除回滚
+FAIL  T6 租户后台 嵌套数组单独：明确拒绝且无警告
+FAIL  T6 租户后台 嵌套数组单独：无任何写入
+FAIL  T6 租户后台 嵌套空数组单独：明确拒绝且无警告
+PASS  T6 租户后台 嵌套空数组单独：无任何写入
+FAIL  T6 租户后台 嵌套数组混合批次：明确拒绝且无警告
+FAIL  T6 租户后台 嵌套数组混合批次：无任何写入
+FAIL  T6 租户后台 嵌套关联数组混合：明确拒绝且无警告
+FAIL  T6 租户后台 嵌套关联数组混合：无任何写入
+FAIL  T7 租户后台 数字主键带后缀字符串：明确拒绝
+FAIL  T7 租户后台 数字主键带后缀字符串：不绑定到其他记录
+FAIL  T7 租户后台 数字主键小数形式：明确拒绝
+FAIL  T7 租户后台 数字主键小数形式：不绑定到其他记录
+FAIL  T7 租户后台 数字主键科学计数：明确拒绝
+FAIL  T7 租户后台 数字主键科学计数：不绑定到其他记录
+FAIL  T7 租户后台 数字主键前导零：明确拒绝
+FAIL  T7 租户后台 数字主键前导零：不绑定到其他记录
+PASS  T7 租户后台 数字主键负数：明确拒绝
+PASS  T7 租户后台 数字主键负数：不绑定到其他记录
+FAIL  T7.6 租户后台 合法与带后缀混合批次整批拒绝
+PASS  T8.1 租户后台 id 为字符串主键时带后缀值可精确删除
+PASS  T8.2 租户后台 字符串主键仅删除精确目标
+FAIL  T9.1 租户后台 路由字符串 0 不回退 POST
+FAIL  T9.2 租户后台 路由整数 0 不回退 POST
+FAIL  T9.3 租户后台 路由空字符串不回退 POST
+FAIL  T9.4 租户后台 路由空数组不回退 POST
+FAIL  T9.5 租户后台 路由 null 时取 POST 删除
+PASS  T9.6 租户后台 有效路由参数优先于 POST
+FAIL  T10.1 租户后台 模型删除返回 false 明确失败
+FAIL  T10.2 租户后台 模型删除返回 false 时部分删除回滚
+=== 结果：111/157 通过，46 失败 ===

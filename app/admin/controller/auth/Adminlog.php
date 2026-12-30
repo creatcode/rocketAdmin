@@ -13,6 +13,9 @@ use app\common\controller\Backend;
  */
 class Adminlog extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'detail', 'del'];
+
 
     /**
      * @var \app\admin\model\AdminLog

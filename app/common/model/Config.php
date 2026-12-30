@@ -98,7 +98,7 @@ class Config extends Model
      */
     public static function getGroupList()
     {
-        $groupList = config('site.configgroup');
+        $groupList = config('site.configgroup') ?: [];
         foreach ($groupList as $k => &$v) {
             $v = __($v);
         }
@@ -198,24 +198,109 @@ class Config extends Model
         return $upload;
     }
 
+    /** 新增操作只能创建新记录，不能指定已有主键。 */
+    public static function addAndPublish(array $params): void
+    {
+        unset($params['id']);
+        self::publishChange('general.config/add', function () use ($params) {
+            if (!(new self())->save($params)) {
+                throw new \RuntimeException(__('Operation failed'));
+            }
+        });
+    }
+
+    /** 删除配置项时保留系统预置项。 */
+    public static function deleteAndPublish(string $name): void
+    {
+        self::publishChange('general.config/del', function ($rows) use ($name) {
+            foreach ($rows as $row) {
+                if ($row->getAttr('name') === $name && (int)$row->id > 18) {
+                    if (!$row->delete()) {
+                        throw new \RuntimeException(__('Operation failed'));
+                    }
+                    return;
+                }
+            }
+            throw new \RuntimeException(__('Invalid parameters'));
+        });
+    }
+
+    /** 通用配置变更始终要求编辑权限。 */
+    public static function changeAndPublish(callable $change): void
+    {
+        self::publishChange('general.config/edit', $change);
+    }
+
+    /** 按固定操作授权并串行发布，提交异常时按回滚后的数据库内容重新发布。 */
+    private static function publishChange(string $permission, callable $change): void
+    {
+        if (!AdminAuth::instance()->check($permission)) {
+            throw new \RuntimeException('发布配置文件失败，请检查操作权限');
+        }
+        $published = false;
+        try {
+            \think\facade\Db::transaction(function () use ($change, &$published) {
+                $rows = self::order('id')->lock(true)->select();
+                $change($rows);
+                if (!self::writeConfigFile()) {
+                    throw new \RuntimeException('发布配置文件失败');
+                }
+                $published = true;
+            });
+        } catch (\Throwable $e) {
+            if ($published) {
+                \think\facade\Db::transaction(function () {
+                    self::order('id')->lock(true)->select();
+                    if (!self::writeConfigFile()) {
+                        throw new \RuntimeException('提交异常，重新发布配置失败');
+                    }
+                });
+            }
+            throw $e;
+        }
+    }
+
+    /** 从锁定的当前版本递增资源版本，避免并发请求覆盖。 */
+    public static function advanceVersion(): void
+    {
+        self::publishChange('ajax/wipecache', function ($rows) {
+            foreach ($rows as $row) {
+                if ($row->getAttr('name') !== 'version') {
+                    continue;
+                }
+                $version = (string)$row->value;
+                if (!preg_match('/^(.*\.)([0-9]+)$/D', $version, $match) || $match[2] >= PHP_INT_MAX) {
+                    throw new \RuntimeException('当前资源版本无法递增');
+                }
+                if (!$row->save(['value' => $match[1] . ((int)$match[2] + 1)])) {
+                    throw new \RuntimeException('保存资源版本失败');
+                }
+                return;
+            }
+            throw new \RuntimeException('未找到资源版本配置');
+        });
+    }
+
     /**
      * 刷新配置文件
      */
     public static function refreshFile()
     {
-        //如果没有配置权限无法进行修改
-        if (!AdminAuth::instance()->check('general.config/edit')) {
-            return false;
-        }
+        return AdminAuth::instance()->check('general.config/edit') && self::writeConfigFile();
+    }
+
+    /** 原子替换配置文件，仅由已校验对应权限的入口调用。 */
+    private static function writeConfigFile(): bool
+    {
         $config = [];
         $configList = self::select();
         foreach ($configList as $k => $v) {
             $value = $v->toArray();
             if (in_array($value['type'], ['selects', 'checkbox', 'images', 'files'])) {
-                $value['value'] = explode(',', $value['value']);
+                $value['value'] = (string)$value['value'] === '' ? [] : explode(',', (string)$value['value']);
             }
             if ($value['type'] == 'array') {
-                $value['value'] = (array)json_decode($value['value'], true);
+                $value['value'] = (array)json_decode((string)$value['value'], true);
             }
             $config[$value['name']] = $value['value'];
         }

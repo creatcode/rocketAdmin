@@ -141,6 +141,52 @@ class User extends Backend
         $this->success();
     }
 
+    /** 批量操作只允许切换会员状态，锁定整批目标后再触发模型的令牌撤销。 */
+    public function multi($ids = null)
+    {
+        $request = $this->request;
+        $params = $request->post('params', '', null);
+        if ($request->method(true) !== 'POST' || !$request->isPost()
+            || !is_string($params) || !preg_match('/^status=(normal|hidden)$/D', $params, $matches)) {
+            $this->error(__('Invalid parameters'));
+        }
+        $status = $matches[1];
+        $ids = $ids ?? $request->post('ids', null, null);
+        if (is_string($ids)) {
+            $ids = explode(',', $ids);
+        } elseif (is_int($ids)) {
+            $ids = [$ids];
+        }
+        if (!is_array($ids) || !$ids) {
+            $this->error(__('Invalid parameters'));
+        }
+        $targets = [];
+        foreach ($ids as $id) {
+            if (!\app\admin\model\User::validMemberId($id)) {
+                $this->error(__('Invalid parameters'));
+            }
+            $targets[(int)$id] = true;
+        }
+
+        try {
+            Db::transaction(function () use ($targets, $status) {
+                $rows = $this->model->where($this->getDataLimitWhere())->whereIn('id', array_keys($targets))
+                    ->order('id', 'asc')->lock(true)->select();
+                if (count($rows) !== count($targets)) {
+                    throw new \think\Exception(__('You have no permission'));
+                }
+                foreach ($rows as $row) {
+                    if ($row->save(['status' => $status]) === false) {
+                        throw new \think\Exception(__('No rows were updated'));
+                    }
+                }
+            });
+        } catch (\Throwable $e) {
+            $this->error($e->getMessage());
+        }
+        $this->success();
+    }
+
     /**
      * 删除
      */

@@ -7,6 +7,7 @@ use app\tenant\model\TenantAuthGroupAccess as TenantAuthGroupAccessModel;
 use app\tenant\model\TenantAuthRule as TenantAuthRuleModel;
 use app\common\controller\TenantBackend;
 use app\common\service\TenantPermissionService;
+use app\common\library\traits\RoleRules;
 use Exception;
 use think\facade\Db;
 use util\Tree;
@@ -19,12 +20,13 @@ use util\Tree;
  */
 class TenantAuthGroup extends TenantBackend
 {
+    use RoleRules;
 
     /**
      * @var \app\tenant\model\TenantAuthGroup
      */
     protected $model = null;
-    protected $excludeFields = 'id,createtime,updatetime';
+    protected $excludeFields = ['id', 'createtime', 'updatetime'];
     //当前登录管理员所有子组别
     protected $childrenGroupIds = [];
     //当前组别列表数据
@@ -96,24 +98,7 @@ class TenantAuthGroup extends TenantBackend
             $params = $this->request->post("row/a", [], 'strip_tags');
             $params = $this->preExcludeFields($params);
             $params['shop_id'] = $this->auth->getShopId();
-            $params['pid'] = $params['pid'] ?? 0;
-            $params['rules'] = array_filter(explode(',', $params['rules'] ?? ''));
-            if (!in_array($params['pid'], $this->childrenGroupIds)) {
-                $this->error(__('The parent group exceeds permission limit'));
-            }
-            $parentmodel = $this->model->find($params['pid']);
-            if (!$parentmodel) {
-                $this->error(__('The parent group can not found'));
-            }
-            // 父级别的规则节点
-            $parentrules = explode(',', $parentmodel->rules);
-            // 当前组别的规则节点
-            $currentrules = $this->auth->getRuleIds();
-            $rules = $params['rules'];
-            // 如果父组不是超级管理员则需要过滤规则节点,不能超过父组别的权限
-            $rules = in_array('*', $parentrules) ? $rules : array_intersect($parentrules, $rules);
-            // 如果当前组别不是超级管理员则需要过滤规则节点,不能超当前组别的权限
-            $rules = in_array('*', $currentrules) ? $rules : array_intersect($currentrules, $rules);
+            $rules = $this->submittedRules($params);
             $params['rules'] = implode(',', $rules);
             if ($params) {
                 try {
@@ -150,29 +135,7 @@ class TenantAuthGroup extends TenantBackend
             $params = $this->preExcludeFields($params);
             $params = $this->bindTrustedPrimaryKey($params, $row);
             unset($params['shop_id']);
-            //父节点不能是非权限内节点
-            if (!in_array($params['pid'], $this->childrenGroupIds)) {
-                $this->error(__('The parent group exceeds permission limit'));
-            }
-            // 父节点不能是它自身的子节点或自己本身
-            if (in_array($params['pid'], Tree::instance()->getChildrenIds($row->id, true))) {
-                $this->error(__('The parent group can not be its own child or itself'));
-            }
-            $params['rules'] = array_filter(explode(',', $params['rules'] ?? ''));
-
-            $parentmodel = $this->model->find($params['pid']);
-            if (!$parentmodel) {
-                $this->error(__('The parent group can not found'));
-            }
-            // 父级别的规则节点
-            $parentrules = explode(',', $parentmodel->rules);
-            // 当前组别的规则节点
-            $currentrules = $this->auth->getRuleIds();
-            $rules = $params['rules'];
-            // 如果父组不是超级管理员则需要过滤规则节点,不能超过父组别的权限
-            $rules = in_array('*', $parentrules) ? $rules : array_intersect($parentrules, $rules);
-            // 如果当前组别不是超级管理员则需要过滤规则节点,不能超当前组别的权限
-            $rules = in_array('*', $currentrules) ? $rules : array_intersect($currentrules, $rules);
+            $rules = $this->submittedRules($params, $row);
             $params['rules'] = implode(',', $rules);
             if ($params) {
                 Db::startTrans();
@@ -181,14 +144,7 @@ class TenantAuthGroup extends TenantBackend
                     if (!$row->save($params)) {
                         throw new Exception('角色保存失败');
                     }
-                    $childrenIds = Tree::instance()->getChildrenIds($row->id);
-                    $children_auth_groups = $childrenIds ? $this->model->whereIn('id', $childrenIds)->select() : [];
-                    $childparams = [];
-                    foreach ($children_auth_groups as $key => $children_auth_group) {
-                        $childparams[$key]['id'] = $children_auth_group->id;
-                        $childparams[$key]['rules'] = implode(',', array_intersect(explode(',', $children_auth_group->rules), $rules));
-                    }
-                    $this->model->saveAll($childparams);
+                    $this->restrictChildRules((int)$row->id, $rules);
                     Db::commit();
                 } catch (\Throwable $e) {
                     Db::rollback();
@@ -273,14 +229,17 @@ class TenantAuthGroup extends TenantBackend
         $this->loadlang('auth/tenant_auth_group');
 
         $id = $this->request->post("id");
-        $pid = $this->request->post("pid");
+        $pid = $this->requireGroupId($this->request->post("pid"));
+        $id = in_array($id, [null, '', 0, '0'], true) ? null : $this->requireGroupId($id);
+        if (!$this->auth->check('auth.tenant_auth_group/' . ($id ? 'edit' : 'add'))) {
+            $this->error(__('You have no permission'));
+        }
         $parentGroupModel = $this->model->find($pid);
         $currentGroupModel = null;
         if ($id) {
             $currentGroupModel = $this->model->find($id);
         }
         if ($parentGroupModel && (!$id || $currentGroupModel)) {
-            $id = $id ? $id : null;
             $ruleList = collect((new TenantAuthRuleModel())->order('weigh', 'desc')->order('id', 'asc')->select())->toArray();
             $ruleList = array_values(array_filter($ruleList, function ($rule) {
                 return !TenantPermissionService::isRuleHardDeniedForNormalShop((string)($rule['name'] ?? ''));
@@ -310,7 +269,7 @@ class TenantAuthGroup extends TenantBackend
             //当前拥有的规则ID集合
             $currentRuleIds = $id ? explode(',', $currentGroupModel->rules) : [];
 
-            if (!$id || !in_array($pid, $this->childrenGroupIds) || !in_array($pid, $groupTree->getChildrenIds($id, true))) {
+            if (!$id || !in_array($pid, $groupTree->getChildrenIds($id, true))) {
                 $parentRuleList = $ruleTree->getTreeList($ruleTree->getTreeArray(0), 'name');
                 $hasChildrens = [];
                 foreach ($parentRuleList as $k => $v) {

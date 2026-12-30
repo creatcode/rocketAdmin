@@ -13,6 +13,9 @@ use app\tenant\model\TenantAdminLog as TenantAdminLogModel;
  */
 class TenantAdminLog extends TenantBackend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'detail', 'del'];
+
 
     /**
      * @var \app\tenant\model\TenantAdminLog

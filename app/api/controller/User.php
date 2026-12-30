@@ -69,28 +69,31 @@ class User extends Api
     {
         $mobile = $this->request->post('mobile');
         $captcha = $this->request->post('captcha');
-        if (!$mobile || !$captcha) {
+        if (!is_string($mobile) || !is_scalar($captcha) || !$mobile || !$captcha) {
             $this->error(__('Invalid parameters'));
         }
         if (!Validate::regex($mobile, "^1\d{10}$")) {
             $this->error(__('Mobile is incorrect'));
         }
+        $this->auth->keeptime($this->getTokenExpireFromRequest());
+        $user = \app\common\model\User::getByMobile($mobile);
+        if ($user && $user->status !== 'normal') {
+            $this->error(__('Account is locked'));
+        }
+        if (!$user && !$this->auth->canRegister($mobile, '', $mobile)) {
+            $this->error($this->auth->getError());
+        }
         if (!Sms::check($mobile, $captcha, 'mobilelogin', true)) {
             $this->error(__('Captcha is incorrect'));
         }
-        $this->auth->keeptime($this->getTokenExpireFromRequest());
-        $user = \app\common\model\User::getByMobile($mobile);
         if ($user) {
-            if ($user->status != 'normal') {
-                $this->error(__('Account is locked'));
-            }
             //如果已经有账号则直接登录
             $ret = $this->auth->direct($user->id);
         } else {
             $ret = $this->auth->register($mobile, Random::alnum(), '', $mobile, []);
         }
         if ($ret) {
-            Sms::flush($mobile, 'mobilelogin');
+            //验证码已在 check(flush=true) 时消费，不再重复 flush 以免误删交错重发的新码
             $data = ['userinfo' => $this->auth->getUserinfo()];
             $this->success(__('Logged in successful'), $data);
         } else {
@@ -115,7 +118,9 @@ class User extends Api
         $email = $this->request->post('email');
         $mobile = $this->request->post('mobile');
         $code = $this->request->post('code');
-        if (!$username || !$password) {
+        if (!is_string($username) || !is_string($password) || !$username || !$password
+            || !is_string($mobile) || $mobile === '' || !is_scalar($code) || (string)$code === ''
+            || ($email !== null && !is_string($email))) {
             $this->error(__('Invalid parameters'));
         }
         $validator = Validate::rule(['username' => 'require|length:3,30', 'password' => 'require|length:6,30']);
@@ -128,11 +133,14 @@ class User extends Api
         if ($mobile && !Validate::regex($mobile, "^1\d{10}$")) {
             $this->error(__('Mobile is incorrect'));
         }
+        $this->auth->keeptime($this->getTokenExpireFromRequest());
+        if (!$this->auth->canRegister($username, $email, $mobile)) {
+            $this->error($this->auth->getError());
+        }
         $ret = Sms::check($mobile, $code, 'register', true);
         if (!$ret) {
             $this->error(__('Captcha is incorrect'));
         }
-        $this->auth->keeptime($this->getTokenExpireFromRequest());
         $ret = $this->auth->register($username, $password, $email, $mobile, []);
         if ($ret) {
             $data = ['userinfo' => $this->auth->getUserinfo()];
@@ -232,7 +240,7 @@ class User extends Api
         $user->email = $email;
         $user->save();
 
-        Ems::flush($email, 'changeemail');
+        //验证码已在 check(flush=true) 时消费，不再重复 flush 以免误删交错重发的新码
         $this->success();
     }
 
@@ -248,7 +256,7 @@ class User extends Api
         $user = $this->auth->getUser();
         $mobile = $this->request->post('mobile');
         $captcha = $this->request->post('captcha');
-        if (!$mobile || !$captcha) {
+        if (!is_string($mobile) || !is_scalar($captcha) || !$mobile || !$captcha) {
             $this->error(__('Invalid parameters'));
         }
         if (!Validate::regex($mobile, "^1\d{10}$")) {
@@ -267,7 +275,7 @@ class User extends Api
         $user->mobile = $mobile;
         $user->save();
 
-        Sms::flush($mobile, 'changemobile');
+        //验证码已在 check(flush=true) 时消费，不再重复 flush 以免误删交错重发的新码
         $this->success();
     }
 
@@ -349,11 +357,15 @@ class User extends Api
             if ($user->status != 'normal') {
                 $this->error(__('Account is locked'));
             }
-            $ret = Sms::check($mobile, $captcha, 'resetpwd', true);
-            if (!$ret) {
+            //预检目标ID必须在验证码校验前固定，防止校验期间转绑后改错账号
+            $userId = (int)$user->id;
+            $originalContact = (string)$user->mobile;
+            //校验成功即消费验证码，不再重复flush
+            if (!Sms::check($mobile, $captcha, 'resetpwd', true)) {
                 $this->error(__('Captcha is incorrect'));
             }
-            Sms::flush($mobile, 'resetpwd');
+            //专用重置流程，只重置预检ID对应账号，联系方式已变更则拒绝，不模拟登录
+            $ret = $this->auth->resetpwd($userId, $originalContact, 'mobile', $newpassword);
         } else {
             if (!Validate::is($email, "email")) {
                 $this->error(__('Email is incorrect'));
@@ -365,15 +377,16 @@ class User extends Api
             if ($user->status != 'normal') {
                 $this->error(__('Account is locked'));
             }
-            $ret = Ems::check($email, $captcha, 'resetpwd', true);
-            if (!$ret) {
+            //预检目标ID必须在验证码校验前固定，防止校验期间转绑后改错账号
+            $userId = (int)$user->id;
+            $originalContact = (string)$user->email;
+            //校验成功即消费验证码，不再重复flush
+            if (!Ems::check($email, $captcha, 'resetpwd', true)) {
                 $this->error(__('Captcha is incorrect'));
             }
-            Ems::flush($email, 'resetpwd');
+            //专用重置流程，只重置预检ID对应账号，联系方式已变更则拒绝，不模拟登录
+            $ret = $this->auth->resetpwd($userId, $originalContact, 'email', $newpassword);
         }
-        //模拟一次登录
-        $this->auth->direct($user->id);
-        $ret = $this->auth->changepwd($newpassword, '', true);
         if ($ret) {
             $this->success(__('Reset password successful'));
         } else {

@@ -14,6 +14,9 @@ use app\tenant\model\TenantConfig as TenantConfigModel;
  */
 class TenantConfig extends TenantBackend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'edit'];
+
 
     /**
      * @var \app\tenant\model\TenantConfig
@@ -53,9 +56,9 @@ class TenantConfig extends TenantBackend
             $value['value'] = $values[$v['name']] ?? $v['default'];
             $value['title'] = __($value['title']);
             if (in_array($value['type'], ['select', 'selects', 'checkbox', 'radio'])) {
-                $value['value'] = explode(',', $value['value']);
+                $value['value'] = (string)$value['value'] === '' ? [] : explode(',', (string)$value['value']);
             }
-            $value['content'] = json_decode($value['content'], true);
+            $value['content'] = json_decode((string)$value['content'], true) ?: [];
             if (in_array($value['name'], ['categorytype', 'configgroup', 'attachmentcategory'])) {
                 $dictValue = (array)json_decode($value['value'], true);
                 foreach ($dictValue as $index => &$item) {
@@ -64,7 +67,7 @@ class TenantConfig extends TenantBackend
                 unset($item);
                 $value['value'] = json_encode($dictValue, JSON_UNESCAPED_UNICODE);
             }
-            $value['tip'] = htmlspecialchars($value['tip']);
+            $value['tip'] = htmlspecialchars((string)$value['tip']);
             $siteList[$v['group']]['list'][] = $value;
         }
         $siteList = array_filter($siteList, fn($group) => !empty($group['list']));

@@ -41,11 +41,16 @@ class TenantUserRule extends Model
         }
     }
 
-    public static function onInsertWrite(Model $row)
+    /** 新增规则未指定排序时使用主键，保留显式非零权重。 */
+    public static function onAfterInsert(Model $row): void
     {
-        if (!$row['weigh']) {
+        if (empty($row['weigh'])) {
             $pk = $row->getPk();
-            $row->where($pk, $row[$pk])->save(['weigh' => $row[$pk]]);
+            $id = $row->getData($pk);
+            if (!$id || !static::where($pk, $id)->update(['weigh' => $id])) {
+                throw new \think\Exception('会员规则排序保存失败');
+            }
+            $row->setAttr('weigh', $id);
         }
     }
 

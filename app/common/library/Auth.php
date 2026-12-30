@@ -3,6 +3,7 @@
 namespace app\common\library;
 
 use app\common\model\User;
+use app\common\model\UserGroup;
 use app\common\model\UserRule;
 use Exception;
 use think\facade\Config;
@@ -22,7 +23,6 @@ class Auth
     //Token默认有效时长，null表示使用配置文件
     protected $keeptime = null;
     protected $requestUri = '';
-    protected $rules = [];
     //默认配置
     protected $config = [];
     protected $options = [];
@@ -122,17 +122,8 @@ class Auth
         }
     }
 
-    /**
-     * 注册用户
-     *
-     * @param string $username 用户名
-     * @param string $password 密码
-     * @param string $email    邮箱
-     * @param string $mobile   手机号
-     * @param array  $extend   扩展参数
-     * @return boolean
-     */
-    public function register($username, $password, $email = '', $mobile = '', $extend = [])
+    /** 消费验证码前预检占用情况，实际注册时重新校验。 */
+    public function canRegister($username, $email = '', $mobile = ''): bool
     {
         // 检测用户名、昵称、邮箱、手机号是否存在
         if (User::getByUsername($username)) {
@@ -149,6 +140,25 @@ class Auth
         }
         if ($mobile && User::getByMobile($mobile)) {
             $this->setError('Mobile already exist');
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * 注册用户
+     *
+     * @param string $username 用户名
+     * @param string $password 密码
+     * @param string $email    邮箱
+     * @param string $mobile   手机号
+     * @param array  $extend   扩展参数
+     * @return boolean
+     */
+    public function register($username, $password, $email = '', $mobile = '', $extend = [])
+    {
+        if (!$this->canRegister($username, $email, $mobile)) {
             return false;
         }
 
@@ -287,6 +297,52 @@ class Auth
     }
 
     /**
+     * 通过验证码重置会员密码，不产生登录态
+     * @param int    $userId      控制器预检阶段固定的目标会员ID
+     * @param string $contact     手机号或邮箱
+     * @param string $field       匹配字段 mobile/email
+     * @param string $newpassword 新密码
+     * @return boolean
+     */
+    public function resetpwd($userId, $contact, $field, $newpassword)
+    {
+        //严格校验匹配字段白名单与目标ID，杜绝按请求参数任意定位账号
+        if (!in_array($field, ['mobile', 'email'], true) || !is_int($userId) || $userId <= 0) {
+            $this->setError('Invalid parameters');
+            return false;
+        }
+        try {
+            return Db::transaction(function () use ($userId, $contact, $field, $newpassword) {
+                //事务内按预检ID加锁定位目标，禁止跟随联系方式改到新持有人
+                $user = User::where('id', $userId)->lock(true)->find();
+                if (!$user) {
+                    $this->setError('User not found');
+                    return false;
+                }
+                //复核联系方式仍归属该账号，预检后被转绑一律拒绝
+                if ((string)$user->$field !== (string)$contact) {
+                    $this->setError('User not found');
+                    return false;
+                }
+                if ($user->status !== 'normal') {
+                    $this->setError('Account is locked');
+                    return false;
+                }
+                if (!$user->save(['loginfailure' => 0, 'password' => Password::hash($newpassword), 'salt' => ''])) {
+                    throw new \RuntimeException('会员密码保存失败');
+                }
+                if (!Token::clear($user->id)) {
+                    throw new \RuntimeException('会员令牌清理失败');
+                }
+                Event::trigger('user_changepwd_successed', $user);
+                return true;
+            });
+        } catch (\Throwable $e) {
+            return $this->transactionError($e);
+        }
+    }
+
+    /**
      * 直接登录账号
      * @param int $user_id
      * @return boolean
@@ -373,11 +429,12 @@ class Auth
         $ruleList = $this->getRuleList();
         $rules = [];
         foreach ($ruleList as $k => $v) {
-            $rules[] = $v['name'];
+            //规则名转小写参与比较，与请求路径的大小写处理保持一致，避免仅大小写不同的规则名误拒
+            $rules[] = strtolower($v['name']);
         }
         $url = ($module ?: app()->http->getName()) . '/' . (is_null($path) ? $this->getRequestUri() : $path);
         $url = strtolower(str_replace('.', '/', $url));
-        return in_array($url, $rules);
+        return in_array($url, $rules, true);
     }
 
     /**
@@ -409,7 +466,8 @@ class Auth
         $data = $this->_user->toArray();
         $allowFields = $this->getAllowFields();
         $userinfo = array_intersect_key($data, array_flip($allowFields));
-        $userinfo = array_merge($userinfo, Token::get($this->_token));
+        $tokenInfo = Token::get($this->_token) ?: [];
+        $userinfo = array_merge($userinfo, $tokenInfo);
         return $userinfo;
     }
 
@@ -419,16 +477,16 @@ class Auth
      */
     public function getRuleList()
     {
-        if ($this->rules) {
-            return $this->rules;
+        if (!$this->_logined || !$this->_user) {
+            return [];
         }
-        $group = $this->_user->group;
+        // group 获取器会缓存首次读取的模型，同一请求内再次鉴权也要核对最新状态。
+        $group = UserGroup::where('id', $this->_user->group_id)->where('status', 'normal')->find();
         if (!$group) {
             return [];
         }
         $rules = explode(',', $group->rules);
-        $this->rules = UserRule::where('status', 'normal')->where('id', 'in', $rules)->field('id,pid,name,title,ismenu')->select();
-        return $this->rules;
+        return UserRule::where('status', 'normal')->where('id', 'in', $rules)->field('id,pid,name,title,ismenu')->select();
     }
 
     /**

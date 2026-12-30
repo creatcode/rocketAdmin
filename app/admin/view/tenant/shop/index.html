@@ -1,6 +1,7 @@
 <div class="panel panel-default panel-intro">
     {:build_heading()}
-    {:token_field('__token_tenant_shop_index__')}
+    <input type="hidden" name="__token_tenant_shop_index__" value="{$indexToken}" />
+    <input type="hidden" name="__token_tenant_shop_directlogin__" value="{$directloginToken}" />
 
     <div class="panel-body">
         <div id="myTabContent" class="tab-content">

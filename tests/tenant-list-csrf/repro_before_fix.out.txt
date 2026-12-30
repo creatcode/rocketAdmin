@@ -1,0 +1,4 @@
+=== 修复前复现（隔离桩环境，不触碰真实数据） ===
+[已修复] POST tenant.category/del 无令牌 => 拒绝: Token verification error，删除记录: []
+[已修复] POST tenant.rule/multi 无令牌 => 拒绝: Token verification error，更新记录: []
+=== 复现结束 ===

@@ -7,10 +7,11 @@ use app\common\controller\Backend;
 use app\common\exception\UploadException;
 use app\common\library\Upload;
 use creatcode\easyaddons\addons\Service;
-use think\facade\Cache;
+use app\common\service\RuntimeCache;
 use think\facade\Config;
 use think\facade\Db;
 use think\facade\Lang;
+use think\facade\Session;
 use think\facade\Validate;
 use think\Response;
 
@@ -146,62 +147,61 @@ class Ajax extends Backend
         $this->error(__('You have no permission'));
     }
 
+    /** 校验全局清缓存权限，未配置 ajax/wipecache 规则的普通角色默认拒绝 */
+    protected function requireWipecachePermission(): void
+    {
+        if (!$this->auth->isSuperAdmin() && !$this->auth->check('ajax/wipecache')) {
+            $this->error(__('You have no permission'));
+        }
+    }
+
+    /** 校验并刷新独立随机命名的全局清缓存令牌，仅接受 POST 中的令牌 */
+    protected function verifyWipecacheToken(): void
+    {
+        $tokenName = Session::get('wipecache_token_name');
+        if (!is_string($tokenName) || !preg_match('/^__token_wipecache_[a-f0-9]{32}__$/D', $tokenName)) {
+            $this->error(__('Token verification error'));
+        }
+        $postData = $this->request->post(false);
+        $postData = is_array($postData) ? $postData : [];
+        $bodyToken = array_key_exists($tokenName, $postData) ? $postData[$tokenName] : null;
+        $sessionToken = Session::get($tokenName);
+        // 仅比对 POST 体命名字段与会话值，避免框架 checkToken 优先接受 X-CSRF-TOKEN 请求头
+        $check = is_string($sessionToken) && $sessionToken !== ''
+            && is_string($bodyToken) && $bodyToken !== ''
+            && hash_equals($sessionToken, $bodyToken);
+        $token = $this->buildCsrfToken($tokenName);
+        header('__token__:' . $token);
+        if (!$check) {
+            $this->error(__('Token verification error'), '', ['__token__' => $token]);
+        }
+    }
+
     /**
      * 清空系统缓存
      */
     public function wipecache()
     {
+        if ($this->request->method(true) !== 'POST' || !$this->request->isPost()) {
+            $this->error(__('Invalid request'));
+        }
+        $this->requireWipecachePermission();
+        $this->verifyWipecacheToken();
+        $type = $this->request->post('type', '', null);
+        if (!is_string($type) || !in_array($type, ['all', 'content', 'template', 'addons', 'browser'], true)) {
+            $this->error(__('Invalid parameters'));
+        }
         try {
-            $type = $this->request->param("type");
-            switch ($type) {
-                case 'all':
-                case 'content':
-                    //内容缓存
-                    rmdirs(app()->getRuntimePath() . 'temp', false);
-                    Cache::clear();
-                    if ($type == 'content') {
-                        break;
-                    }
-                    // no break
-                case 'template':
-                    // 模板缓存
-                    rmdirs(app()->getRuntimePath() . 'temp', false);
-                    if ($type == 'template') {
-                        break;
-                    }
-                    // no break
-                case 'addons':
-                    // 插件缓存
-                    Service::refresh();
-                    if ($type == 'addons') {
-                        break;
-                    }
-                    // no break
-                case 'browser':
-                    // 浏览器缓存
-                    // 只有生产环境下才修改
-                    if (!env('app_debug')) {
-                        $version = config('site.version');
-                        $newversion = preg_replace_callback("/(.*)\.([0-9]+)\$/", function ($match) {
-                            return $match[1] . '.' . ($match[2] + 1);
-                        }, $version);
-                        if ($newversion && $newversion != $version) {
-                            Db::startTrans();
-                            try {
-                                \app\common\model\Config::where('name', 'version')->update(['value' => $newversion]);
-                                \app\common\model\Config::refreshFile();
-                                Db::commit();
-                            } catch (\Exception $e) {
-                                Db::rollback();
-                                throw new \Exception($e->getMessage());
-                            }
-                        }
-                    }
-                    if ($type == 'browser') {
-                        break;
-                    }
+            if (in_array($type, ['all', 'content', 'template'], true)) {
+                RuntimeCache::clear($type !== 'template', $type !== 'content');
             }
-        } catch (\Exception $e) {
+            if ($type === 'all' || $type === 'addons') {
+                Service::refresh();
+            }
+            if (($type === 'all' || $type === 'browser') && !env('app_debug')) {
+                \app\common\model\Config::advanceVersion();
+            }
+        } catch (\Throwable $e) {
             $this->error($e->getMessage());
         }
 

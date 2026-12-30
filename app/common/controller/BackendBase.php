@@ -5,6 +5,7 @@ namespace app\common\controller;
 use app\BaseController;
 use app\common\library\SelectPage;
 use think\Exception;
+use think\facade\Config;
 
 /**
  * 后台控制器公共基类
@@ -72,6 +73,11 @@ abstract class BackendBase extends BaseController
      * Selectpage可显示的字段
      */
     protected $selectpageFields = '*';
+
+    /**
+     * Selectpage服务端覆盖参数，优先于客户端请求参数
+     */
+    protected $selectpageParams = [];
 
     /**
      * 前台提交过来,需要排除的字段数据
@@ -335,6 +341,10 @@ abstract class BackendBase extends BaseController
             'isTree'      => $this->request->request('isTree', 0),
             'isHtml'      => $this->request->request('isHtml', 0),
         ];
+        //服务端声明的字段与条件优先于客户端参数，避免客户端的同名参数覆盖配置
+        if (!empty($this->selectpageParams)) {
+            $params = array_merge($params, $this->selectpageParams);
+        }
 
         //数据范围条件由服务端授权体系计算，不来自客户端参数
         $limitConditions = $this->getDataLimitWhere();
@@ -352,6 +362,78 @@ abstract class BackendBase extends BaseController
         return json($result);
     }
 
+    /** 同一管理员的多个标签页分别持有一次性令牌，每张列表最多保留最近 16 页。 */
+    protected function rotateListToken(string $name, bool $verify = false, bool $attachment = false): string
+    {
+        $tenant = $this instanceof TenantBackend;
+        $admin = $this->request->session($tenant ? 'tenant' : 'admin', []);
+        $identity = hash('sha256', ($admin['id'] ?? '') . "\0" . ($admin['token'] ?? ''));
+        if ($tenant) {
+            $identity = hash('sha256', $identity . ':' . $this->auth->getShopId());
+        }
+        $state = $this->request->session($name . '_pages', []);
+        $tokens = [];
+        if (($state['identity'] ?? null) === $identity) {
+            $tokens = $state['tokens'] ?? [];
+            $current = $this->request->session($name);
+            if (is_string($current) && $current !== '') {
+                $tokens[] = $current;
+            }
+        }
+        $valid = false;
+        if ($verify) {
+            $submitted = $this->request->post($name, '', null);
+            foreach ($tokens as $index => $token) {
+                if (is_string($submitted) && hash_equals($token, $submitted)) {
+                    unset($tokens[$index]);
+                    $valid = true;
+                }
+            }
+            if ($attachment && !$valid) {
+                // 只有正文缺失且请求头属于当前页面时才替换原令牌，仍拒绝本次操作。
+                $header = $this->request->header('X-CSRF-TOKEN');
+                $retryIndex = is_string($header) ? array_search($header, $tokens, true) : false;
+                if ($submitted !== '' || $retryIndex === false) {
+                    $this->error(__('Token verification error'), '', ['list_page_expired' => true]);
+                }
+                unset($tokens[$retryIndex]);
+            }
+            if (!$attachment && !$valid && ($submitted !== '' || !$tokens)) {
+                $this->error(__('Token verification error') . ' ' . __('Please reload this page'), '', ['list_page_expired' => true]);
+            }
+        }
+        \think\facade\Session::set($name . '_pages', ['identity' => $identity, 'tokens' => array_slice($tokens, -15)]);
+        $token = $this->buildCsrfToken($name);
+        if ($verify) {
+            if ($attachment && !$valid) {
+                header('__token__:' . $token);
+                $this->error(__('Token verification error'), '', ['__token__' => $token]);
+            }
+            if (!$valid) {
+                // 兼容缺字段时的手动重试，但不能让前端用补发令牌自动执行排队操作。
+                $this->error(__('Token verification error') . ' ' . __('Please reload this page'), '', [
+                    'list_page_expired' => true,
+                    $name => $token,
+                ]);
+            }
+            header('__token__:' . $token);
+        }
+        return $token;
+    }
+
+    /**
+     * 生成独立的安全随机 CSRF 令牌并保存到会话。
+     *
+     * @param string $name 令牌字段名
+     * @return string
+     */
+    protected function buildCsrfToken(string $name): string
+    {
+        return $this->request->buildToken($name, static function ($seed = null) {
+            return bin2hex(random_bytes(32));
+        });
+    }
+
     /**
      * 刷新Token
      */
@@ -359,7 +441,7 @@ abstract class BackendBase extends BaseController
     {
         $check = $this->request->checkToken('__token__', $this->request->param());
         // 刷新token
-        $token = $this->request->buildToken();
+        $token = $this->buildCsrfToken('__token__');
         header('__token__:' . $token);
         if (false === $check) {
             $this->error(__('Token verification error'), '', ['__token__' =>  $token]);
@@ -375,7 +457,7 @@ abstract class BackendBase extends BaseController
     protected function tokenNamed(string $name = '__token__')
     {
         $check = $this->request->checkToken($name, $this->request->param());
-        $token = $this->request->buildToken($name);
+        $token = $this->buildCsrfToken($name);
         header('__token__:' . $token);
         if (false === $check) {
             $this->error(__('Token verification error'), '', ['__token__' => $token]);
@@ -419,5 +501,17 @@ abstract class BackendBase extends BaseController
     protected function assignconfig($name, $value = '')
     {
         $this->view->config = array_merge($this->view->config ? $this->view->config : [], is_array($name) ? $name : [$name => $value]);
+    }
+
+    /**
+     * 追加本次发布版本作为静态资源缓存标记，保留 site.version 动态更新且不改写配置。
+     *
+     * @param string $version 站点原版本号
+     * @return string
+     */
+    protected function assetVersion(string $version): string
+    {
+        $release = trim((string) Config::get('rocket.version', ''));
+        return $release === '' ? $version : $version . '.' . $release;
     }
 }

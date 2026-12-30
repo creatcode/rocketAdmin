@@ -29,6 +29,9 @@ class Package extends Backend
     protected $noNeedRight = ['roletree'];
     protected $excludeFields = ['id', 'createtime', 'updatetime'];
 
+    /** 列表页独立令牌字段，避免弹窗表单刷新会话令牌导致删除失败 */
+    public const INDEX_TOKEN = '__token_tenant_package_index__';
+
     /**
      * 初始化
      *
@@ -69,6 +72,8 @@ class Package extends Backend
             return json(['total' => $total, 'rows' => $list]);
         }
 
+        //列表页渲染时生成独立令牌，AJAX数据请求不轮换以免页面令牌失效
+        $this->view->assign('indexToken', $this->rotateListToken(self::INDEX_TOKEN));
         return $this->view->fetch();
     }
 
@@ -81,7 +86,10 @@ class Package extends Backend
             $this->token();
             $params = $this->preExcludeFields($this->request->post('row/a', [], 'strip_tags'));
             if ($params) {
-                $ruleIds = $this->formatRuleIds($params['rules'] ?? '');
+                if (!isset($params['rules'])) {
+                    $this->error('套餐权限未加载，请刷新后重试');
+                }
+                $ruleIds = $this->formatRuleIds($params['rules']);
                 unset($params['rules']);
 
                 Db::startTrans();
@@ -117,15 +125,25 @@ class Package extends Backend
             $params = $this->preExcludeFields($this->request->post('row/a', [], 'strip_tags'));
             if ($params) {
                 $params = $this->bindTrustedPrimaryKey($params, $row);
-                $ruleIds = $this->formatRuleIds($params['rules'] ?? '');
+                if (!isset($params['rules'])) {
+                    $this->error('套餐权限未加载，请刷新后重试');
+                }
+                $ruleIds = $this->formatRuleIds($params['rules']);
                 unset($params['rules']);
 
                 Db::startTrans();
                 try {
+                    $row = $this->model->where('id', $row->id)->lock(true)->find();
+                    if (!$row) {
+                        throw new \think\Exception(__('No Results were found'));
+                    }
                     if (!$row->save($params)) {
                         throw new \think\Exception('套餐保存失败');
                     }
-                    $this->savePackageRules((int)$row->id, $ruleIds);
+                    // 未改动树时不重建关系，保留界面没有展示的历史节点。
+                    if ($this->request->post('rules_unchanged') !== '1') {
+                        $this->savePackageRules((int)$row->id, $ruleIds);
+                    }
                     Db::commit();
                 } catch (\Throwable $e) {
                     Db::rollback();
@@ -145,27 +163,33 @@ class Package extends Backend
      */
     public function del($ids = "")
     {
-        if (!$this->request->isPost()) {
+        //仅接受原始POST：isPost()可被 X-HTTP-Method-Override 或 _method 伪装绕过，method(true)取原始方法兜底
+        if (!$this->request->isPost() || $this->request->method(true) !== 'POST') {
             $this->error(__("Invalid parameters"));
         }
+        $this->checkListPostToken(self::INDEX_TOKEN);
 
         $ids = $ids ?: $this->request->post('ids');
-        $deleteIds = array_values(array_unique(array_filter(array_map('intval', explode(',', (string)$ids)))));
-        if (!$deleteIds) {
+        if (!is_scalar($ids) || !preg_match('/^[1-9]\d*(?:,[1-9]\d*)*$/D', (string)$ids)) {
             $this->error(__("Invalid parameters"));
         }
-
-        $usedCount = TenantShop::where('package_id', 'in', $deleteIds)->count();
-        if ($usedCount > 0) {
-            $this->error('套餐已被租户使用，请先调整租户套餐或将套餐状态改为隐藏');
-        }
-        if (TenantCategory::where('default_package_id', 'in', $deleteIds)->count()) {
-            $this->error('套餐仍是租户类别的默认套餐，请先调整类别');
-        }
-
+        $deleteIds = array_values(array_unique(explode(',', (string)$ids)));
         Db::startTrans();
         try {
-            $this->model->destroy($deleteIds);
+            // 先锁定套餐，再核对引用，开户和变更套餐使用同一行锁。
+            $locked = $this->model->where('id', 'in', $deleteIds)->order('id')->lock(true)->column('id');
+            if (count($locked) !== count($deleteIds) || array_diff($deleteIds, $locked)) {
+                throw new \think\Exception(__('No Results were found'));
+            }
+            if (TenantShop::where('package_id', 'in', $deleteIds)->lock(true)->find()) {
+                throw new \think\Exception('套餐已被租户使用，请先调整租户套餐或将套餐状态改为隐藏');
+            }
+            if (TenantCategory::where('default_package_id', 'in', $deleteIds)->lock(true)->find()) {
+                throw new \think\Exception('套餐仍是租户类别的默认套餐，请先调整类别');
+            }
+            if (!$this->model->destroy(array_map('intval', $locked))) {
+                throw new \think\Exception('套餐删除失败');
+            }
             TenantPackageRule::where('package_id', 'in', $deleteIds)->delete();
             Db::commit();
         } catch (\Throwable $e) {
@@ -177,16 +201,38 @@ class Package extends Backend
     }
 
     /**
+     * 批量更新前校验列表页独立令牌，复用公共批量更新流程。
+     *
+     * @param mixed $ids 套餐ID
+     * @return void
+     */
+    public function multi($ids = null)
+    {
+        //仅接受原始POST：isPost()可被方法伪装绕过，method(true)取原始方法兜底
+        if (!$this->request->isPost() || $this->request->method(true) !== 'POST') {
+            $this->error(__('Invalid parameters'));
+        }
+        $this->checkListPostToken(self::INDEX_TOKEN);
+        return parent::multi($ids);
+    }
+
+    /**
      * 读取套餐权限树
      *
      * @internal
      */
     public function roletree()
     {
-        if (!$this->auth->check('tenant.package/add') && !$this->auth->check('tenant.package/edit')) {
+        $id = $this->request->post('id', 0);
+        if ((!is_int($id) && !is_string($id)) || !preg_match('/^(0|[1-9]\d*)$/D', (string)$id)) {
+            $this->error(__('Invalid parameters'));
+        }
+        if (!$this->auth->check($id ? 'tenant.package/edit' : 'tenant.package/add')) {
             $this->error(__('You have no permission'));
         }
-        $id = (int)$this->request->post('id');
+        if ($id && !$this->model->find($id)) {
+            $this->error(__('No Results were found'));
+        }
         $currentRuleIds = $id ? TenantPackageRule::where('package_id', $id)->column('rule_id') : [];
         $ruleList = collect((new TenantAuthRule())->where('status', 'normal')->order('weigh', 'desc')->order('id', 'asc')->select())->toArray();
         $ruleList = array_values(array_filter($ruleList, function ($rule) {
@@ -220,7 +266,7 @@ class Package extends Backend
      */
     protected function savePackageRules(int $packageId, array $ruleIds): void
     {
-        $ruleNames = $ruleIds ? TenantAuthRule::whereIn('id', $ruleIds)->where('status', 'normal')->column('name', 'id') : [];
+        $ruleNames = $ruleIds ? TenantAuthRule::whereIn('id', $ruleIds)->where('status', 'normal')->lock(true)->column('name', 'id') : [];
         if ($ruleIds && count($ruleNames) != count($ruleIds)) {
             throw new \think\Exception('套餐包含不存在或已停用的菜单规则');
         }

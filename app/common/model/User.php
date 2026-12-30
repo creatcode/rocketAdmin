@@ -72,7 +72,7 @@ class User extends Model
      */
     public function getOriginData()
     {
-        return $this->origin;
+        return $this->getOrigin();
     }
 
     public function getGenderList()

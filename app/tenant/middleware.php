@@ -4,7 +4,7 @@
 return [
     \think\middleware\AllowCrossDomain::class,
     // Session初始化
-    \think\middleware\SessionInit::class,
+    \app\common\middleware\SessionInit::class,
     // 多语言加载
     \app\common\middleware\LoadLangPack::class,
     // 系统初始化

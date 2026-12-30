@@ -19,6 +19,8 @@ use think\response\Json;
 
 trait Backend
 {
+    use \app\common\library\traits\RestoreRows;
+
     /** 获取当前模型允许写入的真实表字段。 */
     protected function getModelAllowFields(): array
     {
@@ -368,6 +370,225 @@ trait Backend
     }
 
     /**
+     * 获取真实删除主键的查询约束：整型上下界与ORM绑定方式。
+     * 无法确认主键字段类型或安全绑定方式时返回 null，由调用方整批拒绝。
+     */
+    private function getDestroyIdInfo($pkName)
+    {
+        if ($pkName === '') {
+            return null;
+        }
+        try {
+            $query = $this->model->db();
+            $fields = $query->getFields();
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if (!isset($fields[$pkName]) || !is_array($fields[$pkName])) {
+            return null;
+        }
+        $rawType = strtolower(trim((string)($fields[$pkName]['type'] ?? '')));
+        if ($rawType === '') {
+            return null;
+        }
+        try {
+            $bindType = $query->getFieldBindType($pkName);
+        } catch (\Throwable $e) {
+            return null;
+        }
+        if ($bindType !== \PDO::PARAM_STR && $bindType !== \PDO::PARAM_INT) {
+            return null;
+        }
+        $base = null;
+        if (preg_match('/^(bigserial|bigint|tinyint|smallint|mediumint|serial|integer|int|bit)\b/i', $rawType, $match)) {
+            $base = strtolower($match[1]);
+        }
+        if ($base === null) {
+            if ($bindType !== \PDO::PARAM_STR) {
+                return null;
+            }
+            return ['min' => null, 'max' => null, 'signed' => true, 'stringBind' => false];
+        }
+        $unsigned = strpos($rawType, 'unsigned') !== false;
+        $min = '0';
+        $max = (string)PHP_INT_MAX;
+        $signed = false;
+        switch ($base) {
+            case 'bigserial':
+                $max = '18446744073709551615';
+                break;
+            case 'bigint':
+                if ($unsigned) {
+                    $max = '18446744073709551615';
+                } else {
+                    $min = '-9223372036854775808';
+                    $max = '9223372036854775807';
+                    $signed = true;
+                }
+                break;
+            case 'serial':
+                $max = '4294967295';
+                break;
+            case 'integer':
+                // SQLite 的 INTEGER 为64位整数，MySQL 的 INTEGER 别名由 SHOW 返回为 int
+                if ($unsigned) {
+                    $max = '4294967295';
+                } else {
+                    $min = '-9223372036854775808';
+                    $max = '9223372036854775807';
+                    $signed = true;
+                }
+                break;
+            case 'int':
+                if ($unsigned) {
+                    $max = '4294967295';
+                } else {
+                    $min = '-2147483648';
+                    $max = '2147483647';
+                    $signed = true;
+                }
+                break;
+            case 'mediumint':
+                if ($unsigned) {
+                    $max = '16777215';
+                } else {
+                    $min = '-8388608';
+                    $max = '8388607';
+                    $signed = true;
+                }
+                break;
+            case 'smallint':
+                if ($unsigned) {
+                    $max = '65535';
+                } else {
+                    $min = '-32768';
+                    $max = '32767';
+                    $signed = true;
+                }
+                break;
+            case 'tinyint':
+                if ($unsigned) {
+                    $max = '255';
+                } else {
+                    $min = '-128';
+                    $max = '127';
+                    $signed = true;
+                }
+                break;
+            case 'bit':
+                $max = (string)PHP_INT_MAX;
+                break;
+        }
+        if ($bindType === \PDO::PARAM_INT) {
+            if ($this->exceedsDecimalString($max, (string)PHP_INT_MAX)) {
+                // 非字符串绑定时 ORM 可能将超范围值截断为 PHP_INT_MAX，不得放行
+                $max = (string)PHP_INT_MAX;
+            }
+            if ($signed && $this->exceedsDecimalString(substr($min, 1), ltrim((string)PHP_INT_MIN, '-'))) {
+                // 非字符串绑定时下界同样不得超出当前 PHP 整数范围
+                $min = (string)PHP_INT_MIN;
+            }
+        }
+        return ['min' => $min, 'max' => $max, 'signed' => $signed, 'stringBind' => $bindType === \PDO::PARAM_STR];
+    }
+
+    /**
+     * 比较非负十进制字符串是否超过上界，避免浮点或整数转换溢出。
+     */
+    private function exceedsDecimalString($value, $max)
+    {
+        $length = strlen($value);
+        $maxLength = strlen($max);
+        if ($length !== $maxLength) {
+            return $length > $maxLength;
+        }
+        return strcmp($value, $max) > 0;
+    }
+
+    /**
+     * 校验并规范化真实删除的主键列表，非法或嵌套输入整批拒绝。
+     */
+    private function normalizeDestroyIds($ids, $pk): array
+    {
+        if (is_array($ids)) {
+            $raw = array_values($ids);
+        } elseif (is_int($ids) || is_string($ids)) {
+            $raw = explode(',', (string)$ids);
+        } else {
+            $this->error(__('Invalid parameters'));
+            return [];
+        }
+
+        $list = [];
+        foreach ($raw as $id) {
+            if (is_array($id) || is_object($id) || is_resource($id)) {
+                $this->error(__('Invalid parameters'));
+                return [];
+            }
+            if ($id === '' || $id === null) {
+                continue;
+            }
+            if (is_bool($id) || is_float($id)) {
+                $this->error(__('Invalid parameters'));
+                return [];
+            }
+            $id = (string)$id;
+            if (trim($id) === '') {
+                $this->error(__('Invalid parameters'));
+                return [];
+            }
+            $list[] = $id;
+        }
+
+        if (empty($list)) {
+            $this->error(__('Parameter %s can not be empty', 'ids'));
+            return [];
+        }
+
+        // 入口只接收单列 ID，按复合主键首列查询会扩大永久删除范围。
+        if (is_array($pk) && count($pk) !== 1) {
+            $this->error(__('Invalid parameters'));
+            return [];
+        }
+        $pkName = is_array($pk) ? (string)reset($pk) : (string)$pk;
+        $idInfo = $this->getDestroyIdInfo($pkName);
+        if ($idInfo === null) {
+            $this->error(__('Invalid parameters'));
+            return [];
+        }
+        $minId = $idInfo['min'] ?? '0';
+        $maxId = $idInfo['max'];
+        if ($maxId !== null) {
+            foreach ($list as $id) {
+                // 整型主键仅接受规范十进制整数，负数仅限有符号类型，上下界按真实字段类型精确比较
+                if (!preg_match('/^-?[1-9]\d*\z/D', $id)) {
+                    $this->error(__('Invalid parameters'));
+                    return [];
+                }
+                if ($id[0] === '-') {
+                    if (empty($idInfo['signed'])) {
+                        $this->error(__('Invalid parameters'));
+                        return [];
+                    }
+                    if ($this->exceedsDecimalString(substr($id, 1), ltrim((string)$minId, '-'))) {
+                        $this->error(__('Invalid parameters'));
+                        return [];
+                    }
+                } elseif ($this->exceedsDecimalString($id, $maxId)) {
+                    $this->error(__('Invalid parameters'));
+                    return [];
+                }
+            }
+        }
+
+        return [
+            'pkName'     => $pkName,
+            'ids'        => array_values(array_unique($list)),
+            'stringBind' => $idInfo['stringBind'],
+        ];
+    }
+
+    /**
      * 真实删除
      *
      * @param $ids
@@ -378,18 +599,32 @@ trait Backend
         if (false === $this->request->isPost()) {
             $this->error(__("Invalid parameters"));
         }
-        $ids = $ids ?: $this->request->post('ids');
-        $pk = $this->model->getPk();
-        $where = $this->getDataLimitWhere();
-        if ($ids) {
-            $where[] = [$pk, 'in', $ids];
+        if ($ids === null) {
+            $ids = $this->request->post('ids');
         }
+        $pk = $this->model->getPk();
+        $normalized = $this->normalizeDestroyIds($ids, $pk);
+        $ids = $normalized['ids'];
+        $where = $this->getDataLimitWhere();
 
-        $count = $this->runInTransaction(function () use ($where) {
+        $count = $this->runInTransaction(function () use ($where, $pk, $normalized, $ids) {
             $count = 0;
-            $list = $this->model->onlyTrashed()->where($where)->select();
+            $query = $this->model->onlyTrashed();
+            if (!empty($where)) {
+                $query->where($where);
+            }
+            if ($normalized['stringBind']) {
+                // 整型主键强制字符串绑定，避免高位 BIGINT UNSIGNED 被 PDO 截断为 PHP_INT_MAX
+                $query->whereFieldRaw('`' . str_replace('`', '``', $normalized['pkName']) . '`', 'IN', $ids);
+            } else {
+                $query->where($pk, 'in', $ids);
+            }
+            $list = $query->select();
             foreach ($list as $item) {
-                $count += $item->force()->delete();
+                if (!$item->force()->delete()) {
+                    throw new \think\Exception(__('Operation failed'));
+                }
+                $count++;
             }
             return $count;
         });
@@ -408,34 +643,7 @@ trait Backend
      */
     public function restore($ids = null)
     {
-        if (false === $this->request->isPost()) {
-            $this->error(__('Invalid parameters'));
-        }
-        $ids = $ids ?: $this->request->post('ids');
-        if (empty($ids)) {
-            $this->error(__('Parameter %s can not be empty', 'ids'));
-        }
-        $pk = $this->model->getPk();
-        $where = $this->getDataLimitWhere();
-        if ($ids) {
-            $where[] = [$pk, 'in', $ids];
-        }
-
-        $count = $this->runInTransaction(function () use ($where) {
-            $count = 0;
-            $list = $this->model->onlyTrashed()->where($where)->select();
-            foreach ($list as $item) {
-                if ($item->restore()) {
-                    $count++;
-                }
-            }
-            return $count;
-        });
-
-        if ($count > 0) {
-            $this->success();
-        }
-        $this->error(__('No rows were updated'));
+        $this->restoreRecycleRows($ids, false);
     }
 
     /**

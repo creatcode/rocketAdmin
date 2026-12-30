@@ -17,6 +17,9 @@ use app\common\library\Password;
  */
 class Profile extends TenantBackend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = ['index', 'update', 'shop_update'];
+
 
     protected $searchFields = 'id,title';
 
@@ -97,13 +100,18 @@ class Profile extends TenantBackend
                 if (!$admin->save($params)) {
                     $this->error('个人资料保存失败');
                 }
-                $source = Session::get('tenant.from_admin');
-                //因为个人资料面板读取的Session显示，修改自己资料后同时更新Session
-                Session::set("tenant", $admin->toArray());
-                Session::set("tenant.safecode", $this->auth->getEncryptSafecode($admin));
-                if ($source) {
-                    Session::set('tenant.from_admin', $source);
+                $sessionTenant = Session::get('tenant');
+                $sessionTenant = is_array($sessionTenant) ? $sessionTenant : [];
+                $tenantData = $admin->toArray();
+                // 普通账号改密时模型会清空令牌，仅代入会话保留独立的登录信息。
+                if (array_key_exists('from_admin', $sessionTenant)) {
+                    $tenantData = array_replace($tenantData, array_intersect_key($sessionTenant, array_flip([
+                        'token', 'loginip', 'logintime', 'loginfailure', 'from_admin',
+                    ])));
                 }
+                //因为个人资料面板读取的Session显示，修改自己资料后同时更新Session
+                Session::set("tenant", $tenantData);
+                Session::set("tenant.safecode", $this->auth->getEncryptSafecode($admin));
                 $this->success();
             }
             $this->error();

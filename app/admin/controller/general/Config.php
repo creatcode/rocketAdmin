@@ -5,7 +5,6 @@ namespace app\admin\controller\general;
 use app\common\controller\Backend;
 use app\common\library\Email;
 use app\common\model\Config as ConfigModel;
-use think\Exception;
 use think\facade\Db;
 use think\facade\Validate;
 
@@ -17,6 +16,12 @@ use think\facade\Validate;
  */
 class Config extends Backend
 {
+    /** 菜单仅收录本控制器支持的业务操作。 */
+    protected const ALLOWED_ACTIONS = [
+        'index', 'add', 'edit', 'del', 'check', 'rulelist',
+        'emailtest', 'selectpage', 'get_table_list', 'get_fields_list',
+    ];
+
 
     /**
      * @var \app\common\model\Config
@@ -50,9 +55,9 @@ class Config extends Backend
             $value = $v->toArray();
             $value['title'] = __($value['title']);
             if (in_array($value['type'], ['select', 'selects', 'checkbox', 'radio'])) {
-                $value['value'] = explode(',', $value['value']);
+                $value['value'] = (string)$value['value'] === '' ? [] : explode(',', (string)$value['value']);
             }
-            $value['content'] = json_decode($value['content'], true);
+            $value['content'] = json_decode((string)$value['content'], true) ?: [];
             if (in_array($value['name'], ['categorytype', 'configgroup', 'attachmentcategory'])) {
                 $dictValue = (array)json_decode($value['value'], true);
                 foreach ($dictValue as $index => &$item) {
@@ -61,7 +66,7 @@ class Config extends Backend
                 unset($item);
                 $value['value'] = json_encode($dictValue, JSON_UNESCAPED_UNICODE);
             }
-            $value['tip'] = htmlspecialchars($value['tip']);
+            $value['tip'] = htmlspecialchars((string)$value['tip']);
             // cdnurl 影响全站资源域名，不支持在线修改
             if ($value['name'] == 'cdnurl') {
                 continue;
@@ -101,20 +106,11 @@ class Config extends Backend
                     $params['content'] = '';
                 }
                 try {
-                    $result = $this->model->create($params);
-                } catch (Exception $e) {
+                    ConfigModel::addAndPublish($params);
+                } catch (\Throwable $e) {
                     $this->error($e->getMessage());
                 }
-                if ($result !== false) {
-                    try {
-                        ConfigModel::refreshFile();
-                    } catch (Exception $e) {
-                        $this->error($e->getMessage());
-                    }
-                    $this->success();
-                } else {
-                    $this->error(__('Operation failed'));
-                }
+                $this->success();
             }
             $this->error(__('Parameter %s can not be empty', ''));
         }
@@ -132,23 +128,20 @@ class Config extends Backend
             $row = $this->request->post("row/a", [], 'trim');
             if ($row) {
                 try {
-                    Db::transaction(function () use ($row) {
-                        $configList = [];
-                        foreach ($this->model->lock(true)->select() as $v) {
-                            if (isset($row[$v['name']])) {
-                                $value = $row[$v['name']];
-                                if (is_array($value) && isset($value['field'])) {
-                                    $value = json_encode(ConfigModel::getArrayData($value), JSON_UNESCAPED_UNICODE);
-                                } else {
-                                    $value = is_array($value) ? implode(',', $value) : $value;
-                                }
-                                $v['value'] = $value;
-                                $configList[] = $v->toArray();
+                    ConfigModel::changeAndPublish(function ($rows) use ($row) {
+                        foreach ($rows as $config) {
+                            if ($config->name === 'cdnurl' || !isset($row[$config->name])) {
+                                continue;
                             }
-                        }
-                        $this->model->saveAll($configList);
-                        if (!ConfigModel::refreshFile()) {
-                            throw new \think\Exception('发布配置文件失败');
+                            $value = $row[$config->name];
+                            if (is_array($value) && isset($value['field'])) {
+                                $value = json_encode(ConfigModel::getArrayData($value), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                            } elseif (is_array($value)) {
+                                $value = implode(',', $value);
+                            }
+                            if (!$config->save(['value' => $value])) {
+                                throw new \RuntimeException(__('Operation failed'));
+                            }
                         }
                     });
                 } catch (\Throwable $e) {
@@ -170,18 +163,16 @@ class Config extends Backend
             $this->error(__('Only work at development environment'));
         }
         $name = $this->request->post('name');
-        $config = ConfigModel::getByName($name);
-        if ($name && $config) {
-            try {
-                $config->delete();
-                ConfigModel::refreshFile();
-            } catch (Exception $e) {
-                $this->error($e->getMessage());
-            }
-            $this->success();
-        } else {
+        if (!$this->request->isPost() || !is_string($name) || $name === '') {
             $this->error(__('Invalid parameters'));
         }
+        $this->tokenNamed('__token_config_delete__');
+        try {
+            ConfigModel::deleteAndPublish($name);
+        } catch (\Throwable $e) {
+            $this->error($e->getMessage());
+        }
+        $this->success();
     }
 
     /**
@@ -241,7 +232,7 @@ class Config extends Backend
             if (!Validate::is($receiver, "email")) {
                 $this->error(__('Please input correct email'));
             }
-            \think\facade\Config::set(array_merge(\think\facade\Config::get('site'), $row), 'site');
+            \think\facade\Config::set(array_merge(\think\facade\Config::get('site') ?: [], $row ?: []), 'site');
             $email = new Email;
             $result = $email
                 ->to($receiver)
@@ -265,20 +256,47 @@ class Config extends Backend
         if (!$config) {
             $this->error(__('Invalid parameters'));
         }
-        $setting = $config['setting'];
+        $setting = $config['setting'] ?: [];
         if (empty($setting['table']) || empty($setting['field']) || empty($setting['primarykey'])
-            || !preg_match('/^[a-zA-Z0-9_]+$/', $setting['table'])
-            || !preg_match('/^[a-zA-Z0-9_]+$/', $setting['field'])
-            || !preg_match('/^[a-zA-Z0-9_]+$/', $setting['primarykey'])) {
+            || !$this->isValidIdentifier($setting['table'])
+            || !$this->isValidIdentifier($setting['field'])
+            || !$this->isValidIdentifier($setting['primarykey'])) {
             $this->error(__('Invalid parameters'));
         }
-        //自定义条件
-        $custom = isset($setting['conditions']) ? (array)json_decode($setting['conditions'], true) : [];
-        $custom = array_filter($custom);
+        $default = \think\facade\Config::get('database.default');
+        $dbname = \think\facade\Config::get('database.connections.' . $default . '.database');
+        // 核实当前库元数据中的表与字段精确名称，避免将未确认名称拼入SQL
+        $table = $this->resolveTableName($setting['table'], $dbname);
+        $field = $table === null ? null : $this->resolveColumnName($table, $setting['field'], $dbname);
+        $primarykey = $table === null ? null : $this->resolveColumnName($table, $setting['primarykey'], $dbname);
+        if ($table === null || $field === null || $primarykey === null) {
+            $this->error(__('Invalid parameters'));
+        }
+        // 自定义条件：仅忽略空条件，保留 0、"0"、false 等有效筛选值
+        $custom = [];
+        if (isset($setting['conditions'])) {
+            $decoded = json_decode((string)$setting['conditions'], true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $key => $condition) {
+                    if ($condition === null || $condition === '' || $condition === []) {
+                        continue;
+                    }
+                    $custom[$key] = $condition;
+                }
+            }
+        }
 
-        $this->request->request(['showField' => $setting['field'], 'keyField' => $setting['primarykey'], 'custom' => $custom, 'searchField' => [$setting['field'], $setting['primarykey']]]);
+        // Request::request(array) 仅读取参数，服务端配置须通过覆盖参数注入下拉查询
+        $this->selectpageParams = [
+            'showField'   => $field,
+            'keyField'    => $primarykey,
+            'custom'      => $custom,
+            'filterOnInit' => true,
+            'searchField' => [$field, $primarykey],
+            'andOr'       => 'OR',
+        ];
         //think-orm 2.x 的 connect() 返回连接对象，须通过 table() 获取查询对象
-        $this->model = Db::connect()->table($setting['table']);
+        $this->model = Db::connect()->table($table);
         return parent::selectpage();
     }
 
@@ -303,16 +321,59 @@ class Config extends Backend
     public function get_fields_list()
     {
         $table = $this->request->request('table');
-        // 验证表名合法性，只允许字母、数字、下划线
-        if (!$table || !preg_match('/^[a-zA-Z0-9_]+$/', $table)) {
+        // 验证表名合法性，允许Unicode字母、数字与下划线
+        if (!$this->isValidIdentifier($table)) {
             $this->error(__('Invalid parameters'));
         }
         $default = \think\facade\Config::get('database.default');
         $dbname = \think\facade\Config::get('database.connections.' . $default . '.database');
+        // 核实当前库元数据中的精确表名
+        $table = $this->resolveTableName($table, $dbname);
+        if ($table === null) {
+            $this->error(__('Invalid parameters'));
+        }
         //从数据库中获取表字段信息
         $sql = "SELECT `COLUMN_NAME` AS `name`,`COLUMN_COMMENT` AS `title`,`DATA_TYPE` AS `type` FROM `information_schema`.`columns` WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION";
         //加载主表的列
         $fieldList = Db::query($sql, [$dbname, $table]);
         $this->success("", null, ['fieldList' => $fieldList]);
+    }
+
+    /**
+     * 校验标识符仅包含Unicode字母、数字与下划线
+     */
+    protected function isValidIdentifier($identifier)
+    {
+        return is_string($identifier) && preg_match('/^[\p{L}\p{N}_]+\z/u', $identifier) === 1;
+    }
+
+    /**
+     * 从当前库元数据核实表存在并返回精确表名
+     */
+    protected function resolveTableName($table, $dbname)
+    {
+        if (!$this->isValidIdentifier($table)) {
+            return null;
+        }
+        $rows = Db::query(
+            "SELECT `TABLE_NAME` AS `name` FROM `information_schema`.`TABLES` WHERE `TABLE_SCHEMA` = ? AND `TABLE_NAME` = ? LIMIT 1",
+            [$dbname, $table]
+        );
+        return $rows ? (string)$rows[0]['name'] : null;
+    }
+
+    /**
+     * 从当前库元数据核实字段存在并返回精确字段名
+     */
+    protected function resolveColumnName($table, $column, $dbname)
+    {
+        if (!$this->isValidIdentifier($table) || !$this->isValidIdentifier($column)) {
+            return null;
+        }
+        $rows = Db::query(
+            "SELECT `COLUMN_NAME` AS `name` FROM `information_schema`.`columns` WHERE `TABLE_SCHEMA` = ? AND `TABLE_NAME` = ? AND `COLUMN_NAME` = ? LIMIT 1",
+            [$dbname, $table, $column]
+        );
+        return $rows ? (string)$rows[0]['name'] : null;
     }
 }

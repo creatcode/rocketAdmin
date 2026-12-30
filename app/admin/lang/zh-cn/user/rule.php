@@ -16,4 +16,13 @@ return [
     'Toggle all'      => '显示全部',
     'Toggle menu visible' => '点击切换菜单显示',
     'Toggle sub menu'     => '点击切换子菜单',
+    'The non-menu rule must have parent' => '非菜单规则节点必须有父级',
+    'Can not change the parent to self'  => '父级不能是它自己',
+    'Can not change the parent to child' => '父级不能是它的子级',
+    'The parent rule can not found'      => '父级规则未找到',
+    'Name already exist'                 => '名称已经存在',
+    'Invalid parameters'                 => '请求参数无效',
+    'Parameter %s can not be empty'      => '参数%s不能为空',
+    'No Results were found'              => '未找到相关记录',
+    'Operation failed'                   => '操作失败',
 ];

@@ -10,10 +10,10 @@
 <link rel="icon" type="image/png" sizes="192x192" href="__CDN__/assets/img/favicon-192x192.png" />
 <link rel="apple-touch-icon" sizes="180x180" href="__CDN__/assets/img/apple-touch-icon.png" />
 <!-- Loading Bootstrap -->
-<link href="__CDN__/assets/css/tenant{:env('app_debug')?'':'.min'}.css?v={:config('site.version')}" rel="stylesheet">
+<link href="__CDN__/assets/css/tenant{:env('app_debug')?'':'.min'}.css?v={$site.version|htmlentities}" rel="stylesheet">
 
 {if config('rocket.tenantskin')}
-<link href="__CDN__/assets/css/skins/{:htmlentities(config('rocket.tenantskin'))}.css?v={:htmlentities(config('site.version'))}" rel="stylesheet">
+<link href="__CDN__/assets/css/skins/{:htmlentities(config('rocket.tenantskin'))}.css?v={$site.version|htmlentities}" rel="stylesheet">
 {/if}
 
 <!-- HTML5 shim, for IE6-8 support of HTML5 elements. All other JS at the end of file. -->

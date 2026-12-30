@@ -22,11 +22,63 @@ class Index extends TenantBackend
     protected $noNeedRight = ['index', 'logout'];
     protected $layout = '';
 
+    /** 登录/退出表单独立会话令牌键，避免同浏览器多表单共用默认令牌互相覆盖 */
+    private const AUTH_TOKEN_KEYS = [
+        'login'  => '__token_tenant_index_login__',
+        'logout' => '__token_tenant_index_logout__',
+    ];
+
     public function initialize()
     {
         parent::initialize();
         //移除HTML标签
         $this->request->filter('trim,strip_tags,htmlspecialchars');
+    }
+
+    /** 将退出表单绑定到当前账号和本次登录凭据。 */
+    protected function logoutIdentity(): string
+    {
+        $id = (string)$this->auth->id;
+        $token = (string)$this->auth->token;
+        return $id !== '' && $token !== '' ? hash('sha256', $id . "\0" . $token) : '';
+    }
+
+    /** 生成指定认证动作的随机令牌并写入独立会话键 */
+    protected function issueAuthToken(string $action): string
+    {
+        $key = self::AUTH_TOKEN_KEYS[$action];
+        if ($action === 'logout') {
+            Session::set($key . '_identity', $this->logoutIdentity());
+        }
+        return $this->request->buildToken($key, static function ($seed = null) {
+            return bin2hex(random_bytes(32));
+        });
+    }
+
+    /** 判断原始请求方法与有效请求方法是否均为 POST */
+    protected function isRealPost(): bool
+    {
+        return strtoupper((string)$this->request->method(true)) === 'POST'
+            && strtoupper((string)$this->request->method()) === 'POST';
+    }
+
+    /** 校验并轮换指定认证动作的 POST 体令牌，返回[是否有效, 新令牌] */
+    protected function consumeAuthToken(string $action): array
+    {
+        $key = self::AUTH_TOKEN_KEYS[$action];
+        $expected = Session::get($key);
+        $provided = $this->request->post('__token__', '', null);
+        $identityValid = true;
+        if ($action === 'logout') {
+            $identity = Session::get($key . '_identity');
+            $identityValid = is_string($identity) && $identity !== '' && hash_equals($identity, $this->logoutIdentity());
+        }
+        Session::delete($key);
+        $newToken = $this->issueAuthToken($action);
+        $valid = $identityValid && is_string($expected) && $expected !== ''
+            && is_string($provided) && $provided !== ''
+            && hash_equals($expected, $provided);
+        return [$valid, $newToken];
     }
 
     /**
@@ -73,20 +125,21 @@ class Index extends TenantBackend
         }
         //保持会话有效时长，单位小时
         $keeyloginhours = 24;
-        if ($this->request->isPost()) {
+        if ($this->isRealPost()) {
+            [$tokenValid, $newToken] = $this->consumeAuthToken('login');
+            if (!$tokenValid) {
+                $this->error(__('Token verification error'), $url, ['token' => $newToken]);
+            }
             $username = $this->request->post('username');
             $password = $this->request->post('password', '', null);
             $keeplogin = $this->request->post('keeplogin');
-            $token = $this->request->post('__token__');
             $rule = [
                 'username|' . __('Username')  => 'require|length:3,30',
                 'password|' . __('Password')  => 'require|length:3,30',
-                '__token__' => 'require|token',
             ];
             $data = [
                 'username'  => $username,
                 'password'  => $password,
-                '__token__' => $token,
             ];
             if (Config::get('rocket.login_captcha')) {
                 $rule['captcha|' . __('Captcha')] = 'require|captcha';
@@ -95,7 +148,7 @@ class Index extends TenantBackend
             $validate = Validate::rule($rule);
             $result = $validate->check($data);
             if (!$result) {
-                $this->error($validate->getError(), $url, ['token' => $this->request->buildToken()]);
+                $this->error($validate->getError(), $url, ['token' => $newToken]);
             }
             AdminLog::setTitle(__('Login'));
             $result = $this->auth->login($username, $password, $keeplogin ? $keeyloginhours * 3600 : 0);
@@ -105,7 +158,7 @@ class Index extends TenantBackend
             } else {
                 $msg = $this->auth->getError();
                 $msg = $msg ? $msg : __('Username or password is incorrect');
-                $this->error($msg, $url, ['token' => $this->request->buildToken()]);
+                $this->error($msg, $url, ['token' => $newToken]);
             }
         }
 
@@ -120,6 +173,7 @@ class Index extends TenantBackend
         $this->view->assign('background', $background);
         $this->view->assign('title', __('Login'));
         Event::trigger("tenant_login_init", $this->request);
+        $this->view->assign('authToken', $this->issueAuthToken('login'));
         return $this->view->fetch();
     }
 
@@ -128,13 +182,16 @@ class Index extends TenantBackend
      */
     public function logout()
     {
-        if ($this->request->isPost()) {
+        if ($this->isRealPost()) {
             // 校验 Referer 是否来自本站（允许为空）并校验 Token，防止跨站请求伪造退出
             $referer = $this->request->server('HTTP_REFERER');
             if ($referer && strtolower((string)parse_url($referer, PHP_URL_HOST)) != strtolower($this->request->host(true))) {
                 $this->error(__('Invalid request'));
             }
-            $this->token();
+            [$tokenValid, $newToken] = $this->consumeAuthToken('logout');
+            if (!$tokenValid) {
+                $this->error(__('Token verification error'), '', ['token' => $newToken, '__token__' => $newToken], 3, ['__token__' => $newToken]);
+            }
 
             AdminLog::setTitle(__('Logout'));
             // TODO:传递参数给访问日志调用
@@ -144,7 +201,8 @@ class Index extends TenantBackend
             Event::trigger("tenant_logout_after", $this->request);
             $this->success(__('Logout successful'), 'index/login');
         }
-        //GET 阶段不自动提交注销：返回需用户确认的 POST 表单，Token 在 POST 中由 $this->token() 校验
+        //GET 阶段不自动提交注销：返回需用户确认的 POST 表单，Token 在 POST 中校验
+        $this->view->assign('authToken', $this->issueAuthToken('logout'));
         $this->view->assign('title', __('Logout'));
         return $this->view->fetch();
     }

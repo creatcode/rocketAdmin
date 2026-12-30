@@ -20,9 +20,9 @@
         <td>
             <table class="table table-striped">
             {foreach name="row.params" id="item"}
-            <tr><td>{$key|htmlentities}</td>
+            <tr><td>{$key}</td>
                 <td>
-                    <span class="text-param">{:is_array($item)?htmlentities(json_encode($item)):htmlentities($item)}</span>
+                    <span class="text-param">{:is_array($item)?htmlentities(json_encode($item, JSON_UNESCAPED_UNICODE)):htmlentities((string)$item)}</span>
                 </td>
             </tr>
             {/foreach}
@@ -31,12 +31,12 @@
     </tr>
     <tr>
         <td>{:__('Command')}</td>
-        <td>{$row.command|htmlentities}</td>
+        <td>{$row.command}</td>
     </tr>
     <tr>
         <td>{:__('Content')}</td>
         <td>
-            <textarea class="form-control" name="" id="" cols="60" rows="10">{$row.content|htmlentities}</textarea>
+            <textarea class="form-control" readonly name="" id="" cols="60" rows="10">{$row.content}</textarea>
         </td>
     </tr>
     <tr>

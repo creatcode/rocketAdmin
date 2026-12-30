@@ -10,6 +10,7 @@ use app\index\validate\User as ValidateUser;
 use think\facade\Config;
 use think\facade\Cookie;
 use think\facade\Event;
+use think\facade\Session;
 
 /**
  * 会员中心
@@ -19,6 +20,12 @@ class User extends Frontend
     protected $layout = 'default';
     protected $noNeedLogin = ['login', 'register', 'third'];
     protected $noNeedRight = ['*'];
+
+    /** 登录/退出表单独立会话令牌键，避免同浏览器多表单共用默认令牌互相覆盖 */
+    private const AUTH_TOKEN_KEYS = [
+        'login'  => '__token_index_user_login__',
+        'logout' => '__token_index_user_logout__',
+    ];
 
     public function initialize()
     {
@@ -49,6 +56,52 @@ class User extends Frontend
         });
     }
 
+    /** 将退出表单绑定到当前账号和本次登录凭据。 */
+    protected function logoutIdentity(): string
+    {
+        $id = (string)$this->auth->id;
+        $token = (string)$this->auth->getToken();
+        return $id !== '' && $token !== '' ? hash('sha256', $id . "\0" . $token) : '';
+    }
+
+    /** 生成指定认证动作的随机令牌并写入独立会话键 */
+    protected function issueAuthToken(string $action): string
+    {
+        $key = self::AUTH_TOKEN_KEYS[$action];
+        if ($action === 'logout') {
+            Session::set($key . '_identity', $this->logoutIdentity());
+        }
+        return $this->request->buildToken($key, static function ($seed = null) {
+            return bin2hex(random_bytes(32));
+        });
+    }
+
+    /** 判断原始请求方法与有效请求方法是否均为 POST */
+    protected function isRealPost(): bool
+    {
+        return strtoupper((string)$this->request->method(true)) === 'POST'
+            && strtoupper((string)$this->request->method()) === 'POST';
+    }
+
+    /** 校验并轮换指定认证动作的 POST 体令牌，返回[是否有效, 新令牌] */
+    protected function consumeAuthToken(string $action): array
+    {
+        $key = self::AUTH_TOKEN_KEYS[$action];
+        $expected = Session::get($key);
+        $provided = $this->request->post('__token__', '', null);
+        $identityValid = true;
+        if ($action === 'logout') {
+            $identity = Session::get($key . '_identity');
+            $identityValid = is_string($identity) && $identity !== '' && hash_equals($identity, $this->logoutIdentity());
+        }
+        Session::delete($key);
+        $newToken = $this->issueAuthToken($action);
+        $valid = $identityValid && is_string($expected) && $expected !== ''
+            && is_string($provided) && $provided !== ''
+            && hash_equals($expected, $provided);
+        return [$valid, $newToken];
+    }
+
     /**
      * 会员中心
      */
@@ -74,6 +127,19 @@ class User extends Frontend
             $mobile = $this->request->post('mobile', '');
             $captcha = $this->request->post('captcha');
             $token = $this->request->post('__token__');
+            // 数据验证（含CSRF令牌），通过后再校验验证码，避免无效表单浪费验证码
+            $validate = validate(ValidateUser::class, [], false, false);
+            $result = $validate->scene('register')->check([
+                'username'  => $username,
+                'password'  => $password,
+                'email'     => $email,
+                'mobile'    => $mobile,
+                '__token__' => $token,
+            ]);
+            if (!$result) {
+                $this->error(__($validate->getError()), null, ['token' => $this->request->buildToken()]);
+                return false;
+            }
             //验证码
             $captchaResult = true;
             $captchaType = config('rocket.user_register_captcha');
@@ -88,24 +154,12 @@ class User extends Frontend
                         && is_callable([\addons\wechat\model\WechatCaptcha::class, 'check'])
                         && \addons\wechat\model\WechatCaptcha::check($captcha, 'register');
                 } elseif ($captchaType == 'text') {
-                    $captchaResult = \think\facade\Validate::is($captcha, 'captcha');
+                    $captchaResult = is_string($captcha) && captcha_check($captcha);
                 }
             }
             if (!$captchaResult) {
-                $this->error(__('Captcha is incorrect'));
-            }
-            // 数据验证
-            $validate = validate(ValidateUser::class, [], false, false);
-            $result = $validate->scene('register')->check([
-                'username'  => $username,
-                'password'  => $password,
-                'email'     => $email,
-                'mobile'    => $mobile,
-                '__token__' => $token,
-            ]);
-            if (!$result) {
-                $this->error(__($validate->getError()), null, ['token' => $this->request->buildToken()]);
-                return false;
+                //表单校验已消费CSRF令牌，返回新令牌供重试
+                $this->error(__('Captcha is incorrect'), null, ['token' => $this->request->buildToken()]);
             }
 
             if ($this->auth->register($username, $password, $email, $mobile)) {
@@ -134,28 +188,30 @@ class User extends Frontend
         if ($this->auth->id) {
             $this->success(__('You have logged in, do not login again'), $url ?: (string)url('user/index'));
         }
-        if ($this->request->isPost()) {
+        if ($this->isRealPost()) {
+            [$tokenValid, $newToken] = $this->consumeAuthToken('login');
+            if (!$tokenValid) {
+                $this->error(__('Token verification error'), null, ['token' => $newToken]);
+            }
             $account = $this->request->post('account');
             $password = $this->request->post('password', '', null);
             $keeplogin = (int)$this->request->post('keeplogin');
-            $token = $this->request->post('__token__');
 
             // 数据验证
             $validate = validate(ValidateUser::class, [], false, false);
             $result = $validate->scene('login')->check([
                 'account'   => $account,
                 'password'  => $password,
-                '__token__' => $token,
             ]);
             if (!$result) {
-                $this->error(__($validate->getError()), null, ['token' => $this->request->buildToken()]);
+                $this->error(__($validate->getError()), null, ['token' => $newToken]);
                 return false;
             }
 
             if ($this->auth->login($account, $password)) {
                 $this->success(__('Logged in successful'), $url ?: (string)url('user/index'));
             } else {
-                $this->error($this->auth->getError(), null, ['token' => $this->request->buildToken()]);
+                $this->error($this->auth->getError(), null, ['token' => $newToken]);
             }
         }
         //判断来源
@@ -168,6 +224,7 @@ class User extends Frontend
         }
         $this->view->assign('url', $url);
         $this->view->assign('title', __('Login'));
+        $this->view->assign('authToken', $this->issueAuthToken('login'));
         return $this->view->fetch();
     }
 
@@ -176,18 +233,22 @@ class User extends Frontend
      */
     public function logout()
     {
-        if ($this->request->isPost()) {
+        if ($this->isRealPost()) {
             //Referer同源校验
             $referer = $this->request->server('HTTP_REFERER');
             if (!$referer || strtolower((string)parse_url($referer, PHP_URL_HOST)) != strtolower($this->request->host(true))) {
                 $this->error(__('Invalid request'));
             }
-            $this->token();
+            [$tokenValid, $newToken] = $this->consumeAuthToken('logout');
+            if (!$tokenValid) {
+                $this->error(__('Token verification error'), '', ['token' => $newToken, '__token__' => $newToken], 3, ['__token__' => $newToken]);
+            }
             //退出本站
             $this->auth->logout();
             $this->success(__('Logout successful'), (string)url('user/index'));
         }
-        //GET 阶段不自动提交注销：返回需用户确认的 POST 表单，Token 在 POST 中由 $this->token() 校验
+        //GET 阶段不自动提交注销：返回需用户确认的 POST 表单，Token 在 POST 中校验
+        $this->view->assign('authToken', $this->issueAuthToken('logout'));
         $this->view->assign('title', __('Logout'));
         return $this->view->fetch('user/logout');
     }

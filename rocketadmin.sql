@@ -4105,9 +4105,10 @@ INSERT INTO `im_category` VALUES (13, 0, 'test', '测试2', 'test2', 'recommend'
 DROP TABLE IF EXISTS `im_command`;
 CREATE TABLE `im_command`  (
   `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `admin_id` int unsigned NOT NULL DEFAULT 0 COMMENT '执行管理员ID，0为历史未知',
   `type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '类型',
-  `params` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '参数',
-  `command` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '命令',
+  `params` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数',
+  `command` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '命令',
   `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '返回结果',
   `executetime` bigint(16) UNSIGNED NULL DEFAULT NULL COMMENT '执行时间',
   `createtime` bigint(16) UNSIGNED NULL DEFAULT NULL COMMENT '创建时间',
@@ -4119,10 +4120,10 @@ CREATE TABLE `im_command`  (
 -- ----------------------------
 -- Records of im_command
 -- ----------------------------
-INSERT INTO `im_command` VALUES (1, 'api', '[\"--force=1\",\"--url=1\",\"--output=1\"]', 'php think api --force=1 --url=1 --output=1', 'Build Successed!', 1714272984, 1714272984, 1714272984, 'successed');
-INSERT INTO `im_command` VALUES (2, 'api', '[\"--force=1\",\"--url=1\",\"--output=1.html\"]', 'php think api --force=1 --url=1 --output=1.html', 'Build Successed!', 1714273066, 1714273066, 1714273066, 'successed');
-INSERT INTO `im_command` VALUES (3, 'menu', '{\"__token__\":\"eb4a1b598d664318c6097d20f0497645\",\"commandtype\":\"menu\",\"allcontroller\":\"0\",\"delete\":\"0\",\"force\":\"0\",\"controllerfile_text\":\"\",\"controllerfile\":\"general\\/Systemgroup.php\"}', 'php think menu --controller=general/Systemgroup', 'SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry \'731\' for key \'PRIMARY\'', 1790575263, 1790575263, 1790575263, 'failured');
-INSERT INTO `im_command` VALUES (4, 'menu', '{\"__token__\":\"04e81afb802a6273ef0641efd11530ff\",\"commandtype\":\"menu\",\"allcontroller\":\"0\",\"delete\":\"0\",\"force\":\"0\",\"controllerfile_text\":\"\",\"controllerfile\":\"general\\/Systemgroup.php\"}', 'php think menu --controller=general/Systemgroup', 'Build Successed!', 1790575533, 1790575533, 1790575533, 'successed');
+INSERT INTO `im_command` (`id`, `type`, `params`, `command`, `content`, `executetime`, `createtime`, `updatetime`, `status`) VALUES (1, 'api', '[\"--force=1\",\"--url=1\",\"--output=1\"]', 'php think api --force=1 --url=1 --output=1', 'Build Successed!', 1714272984, 1714272984, 1714272984, 'successed');
+INSERT INTO `im_command` (`id`, `type`, `params`, `command`, `content`, `executetime`, `createtime`, `updatetime`, `status`) VALUES (2, 'api', '[\"--force=1\",\"--url=1\",\"--output=1.html\"]', 'php think api --force=1 --url=1 --output=1.html', 'Build Successed!', 1714273066, 1714273066, 1714273066, 'successed');
+INSERT INTO `im_command` (`id`, `type`, `params`, `command`, `content`, `executetime`, `createtime`, `updatetime`, `status`) VALUES (3, 'menu', '{\"__token__\":\"eb4a1b598d664318c6097d20f0497645\",\"commandtype\":\"menu\",\"allcontroller\":\"0\",\"delete\":\"0\",\"force\":\"0\",\"controllerfile_text\":\"\",\"controllerfile\":\"general\\/Systemgroup.php\"}', 'php think menu --controller=general/Systemgroup', 'SQLSTATE[23000]: Integrity constraint violation: 1062 Duplicate entry \'731\' for key \'PRIMARY\'', 1790575263, 1790575263, 1790575263, 'failured');
+INSERT INTO `im_command` (`id`, `type`, `params`, `command`, `content`, `executetime`, `createtime`, `updatetime`, `status`) VALUES (4, 'menu', '{\"__token__\":\"04e81afb802a6273ef0641efd11530ff\",\"commandtype\":\"menu\",\"allcontroller\":\"0\",\"delete\":\"0\",\"force\":\"0\",\"controllerfile_text\":\"\",\"controllerfile\":\"general\\/Systemgroup.php\"}', 'php think menu --controller=general/Systemgroup', 'Build Successed!', 1790575533, 1790575533, 1790575533, 'successed');
 
 -- ----------------------------
 -- Table structure for im_config
@@ -4179,7 +4180,10 @@ CREATE TABLE `im_ems`  (
   `times` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '验证次数',
   `ip` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'IP',
   `createtime` bigint(16) NULL DEFAULT NULL COMMENT '创建时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_createtime` (`createtime`),
+  KEY `idx_ip_createtime` (`ip`, `createtime`),
+  KEY `idx_email_event_id` (`email`, `event`, `id`)
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '邮箱验证码表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
@@ -50681,7 +50685,10 @@ CREATE TABLE `im_sms`  (
   `times` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '验证次数',
   `ip` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT '' COMMENT 'IP',
   `createtime` bigint(16) UNSIGNED NULL DEFAULT 0 COMMENT '创建时间',
-  PRIMARY KEY (`id`) USING BTREE
+  PRIMARY KEY (`id`) USING BTREE,
+  KEY `idx_createtime` (`createtime`),
+  KEY `idx_ip_createtime` (`ip`, `createtime`),
+  KEY `idx_mobile_event_id` (`mobile`, `event`, `id`)
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '短信验证码表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
@@ -51108,9 +51115,10 @@ INSERT INTO `im_tenant_auth_rule` VALUES (42, 'file', 38, 'auth/group/del', '删
 DROP TABLE IF EXISTS `im_tenant_command`;
 CREATE TABLE `im_tenant_command`  (
   `id` int(10) UNSIGNED NOT NULL AUTO_INCREMENT COMMENT 'ID',
+  `admin_id` int unsigned NOT NULL DEFAULT 0 COMMENT '执行管理员ID，0为历史未知',
   `type` varchar(30) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '类型',
-  `params` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '参数',
-  `command` varchar(1500) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT '命令',
+  `params` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '参数',
+  `command` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT '命令',
   `content` mediumtext CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL COMMENT '返回结果',
   `executetime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '执行时间',
   `createtime` int(10) UNSIGNED NOT NULL DEFAULT 0 COMMENT '创建时间',

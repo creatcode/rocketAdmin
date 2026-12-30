@@ -1,4 +1,4 @@
-define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefined, Backend, Table, Form) {
+define(['jquery', 'bootstrap', 'backend', 'table', 'form', 'backend/tenant/listtoken'], function ($, undefined, Backend, Table, Form, ListToken) {
 
     var Controller = {
         index: function () {
@@ -11,6 +11,8 @@ define(['jquery', 'bootstrap', 'backend', 'table', 'form'], function ($, undefin
                     multi_url: 'tenant.grant/multi',
                 }
             });
+            // 列表删除/批量操作使用独立令牌：按本表 del/multi 地址注入POST体令牌并在响应后刷新
+            ListToken.bindTableToken('__token_tenant_grant_index__');
 
             var table = $("#table");
             table.bootstrapTable({

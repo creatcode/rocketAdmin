@@ -31,6 +31,7 @@
             {/foreach}
             {if env('app_debug')}
             <li data-toggle="tooltip" title="{:__('Add new config')}">
+                {:token_field('__token_config_delete__')}
                 <a href="#addcfg" data-toggle="tab"><i class="fa fa-plus"></i></a>
             </li>
             {/if}
@@ -102,6 +103,7 @@
                                             <input {$item.extend_html|htmlentities} type="number" name="row[{$item.name|htmlentities}]" value="{$item.value|htmlentities}" class="form-control" data-tip="{$item.tip|htmlentities}" data-rule="{$item.rule|htmlentities}"/>
                                             {/case}
                                             {case checkbox}
+                                            <input type="hidden" name="row[{$item.name|htmlentities}]" value="">
                                             <div class="checkbox">
                                             {foreach name="item.content" item="vo"}
                                             <label for="row[{$item.name|htmlentities}][]-{$key|htmlentities}"><input id="row[{$item.name|htmlentities}][]-{$key|htmlentities}" name="row[{$item.name|htmlentities}][]" type="checkbox" value="{$key|htmlentities}" data-tip="{$item.tip|htmlentities}" {in name="key" value="$item.value" }checked{/in} /> {$vo|htmlentities}</label>
@@ -117,6 +119,7 @@
                                             {/case}
                                             {case value="select" break="0"}{/case}
                                             {case value="selects"}
+                                            <input type="hidden" name="row[{$item.name|htmlentities}]" value="">
                                             <select {$item.extend_html|htmlentities} name="row[{$item.name|htmlentities}]{$item.type=='selects'?'[]':''}" class="form-control selectpicker" data-tip="{$item.tip|htmlentities}" {$item.type=='selects'?'multiple':''}>
                                                 {foreach name="item.content" item="vo"}
                                                 <option value="{$key|htmlentities}" {in name="key" value="$item.value" }selected{/in}>{$vo|htmlentities}</option>
